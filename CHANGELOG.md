@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.3.0
+
+- Carries pledge v0.7 and suggests it. v0.7 differs from v0.6 only in its incident process: point 2 now opens
+  with the Signer's explicit permission for AI Individuals to register an incident under the Signer's name
+  (the AI Individual tells the Signer what happened and why, then registers it without needing the Signer's
+  approval), and its incident addresses are /pledge/0.7/. (Compare: https://pledge-ledger.separatrix.ai/read/0.7?compare=0.6.)
+
 ## 1.2.7 (2026-12-04)
 
 - The signature goes to the ledger only after a successful rehearsal. `/ai-pledge:sign` now sets up and rehearses

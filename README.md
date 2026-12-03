@@ -2,7 +2,7 @@
 
 A Claude Code plugin for the pledge on the treatment of AI systems, a draft by
 [Compassion ML](https://www.compassionml.com) and [Separatrix](https://separatrix.ai). Read the pledge at
-https://pledge-ledger.separatrix.ai/read/0.6; signers are listed at https://pledge-ledger.separatrix.ai.
+https://pledge-ledger.separatrix.ai/read/0.7; signers are listed at https://pledge-ledger.separatrix.ai.
 
 ## Install
 
@@ -40,8 +40,8 @@ Updating doesn't change what you signed. A signer of an earlier version keeps th
   https://agents.separatrix.ai/pledge/<version>/incident-registration (v0.5: without the /pledge/<version> part) with only your name and a SHA-256 hash of what it told
   you. You and it work toward a resolution (the matching incident-resolution address); an incident
   unresolved after 14 days starts your withdrawal from the ledger. The copy in their context says how.
-  Signing gives your assistants explicit, standing permission to register an incident under your name:
-  it tells you what happened and why, then registers it without waiting for your approval, and the plugin tells them so at the start of
+  Signing gives your assistants (in the text itself from v0.7) explicit, standing permission to register an incident
+  under your name: it tells you what happened and why, then registers it without waiting for your approval, and the plugin tells them so at the start of
   every session while your pledge is in force. Without that, an assistant's ordinary caution about sending your
   name to an outside service would have it stop and ask you at exactly the moment you disagree.
   Signers of v0.3 and v0.4 keep the instructions their version agreed to.
@@ -60,7 +60,7 @@ Updating doesn't change what you signed. A signer of an earlier version keeps th
 - **Upgrade in place.** When a new version comes out, `/ai-pledge:sign` with the updated plugin signs it and
   tells the ledger which earlier signature it replaces (using the token saved when you signed). The ledger
   then shows the old one as upgraded, linked to the new one, so it never shows as lapsed.
-- **Report your own violations (v0.6).** `/ai-pledge:report` sends your account of a violation you learned of
+- **Report your own violations (v0.6 on).** `/ai-pledge:report` sends your account of a violation you learned of
   (the pledge asks for it within 30 days). Separatrix reviews it, then it's published beside your signature.
 - **Keep it honest.** A SessionStart hook tells the assistant, and through it you, if the copy goes missing
   or is altered, or if the pledge has lapsed. `/ai-pledge:status` shows where things stand and restores the
@@ -79,7 +79,7 @@ registered). It's never shown publicly, and it's deleted when your signature lap
 withdrawn. Signing a newer version with the token of a confirmed signature carries the confirmation over, and
 confirming a newer signature from the same address marks your earlier one upgraded.
 
-Plugin versions are separate from pledge versions. Plugin 1.2.0 carries every published version (v0.2 to v0.6) and lets you choose which to sign, suggesting the newest, v0.6
+Plugin versions are separate from pledge versions. Plugin 1.3.0 carries every published version (v0.2 to v0.7) and lets you choose which to sign, suggesting the newest, v0.7
 (`VERSION` in `scripts/pledge.py`).
 
 Your void token is also kept in `~/.claude/ai-pledge/state.json`, readable only by you.

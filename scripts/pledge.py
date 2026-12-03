@@ -21,7 +21,7 @@ replaced stay in pledge/previous/, so a signer of an older version keeps the tex
   pledge.py launcher       write that launcher (the sign flow does this first, so it can rehearse before signing)
   pledge.py allow          add that allow rule to ~/.claude/settings.json (the sign step asks first)
   pledge.py disallow       take it out again
-  pledge.py report --file F   v0.6: report your own violation (within 30 days of learning of it); published after
+  pledge.py report --file F   v0.6 on: report your own violation (within 30 days of learning of it); published after
                            Separatrix reviews it
   pledge.py status
   pledge.py check          SessionStart hook: JSON for Claude Code; for an intact v0.5+ pledge in force, the
@@ -42,7 +42,7 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
 PLEDGE = PLUGIN / "pledge" / "pledge.md"
-VERSION = "0.6"   # the newest text this plugin carries, and the suggested default; every bundled version can be signed
+VERSION = "0.7"   # the newest text this plugin carries, and the suggested default; every bundled version can be signed
 TERM_DAYS = 30
 NOTICE_DAYS = 30
 # Separatrix's public ledger. Since 11/25 a signature needs an email address, and it is listed only once someone

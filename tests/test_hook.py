@@ -104,6 +104,15 @@ class Hook(unittest.TestCase):
                           "byte for byte", ctx)
             self.assertIn("never a summary or a rewording of it", ctx)
 
+    def test_v07_is_the_default_and_carries_it_in_the_text(self):
+        self.server.version = "0.7"
+        self.run_pledge("launcher")  # neither the rehearsal nor the signature names a version: both default to 0.7
+        self.launcher("--sha256", "0" * 64, "--test", "--name", "Ada Example")
+        self.run_pledge("sign", "--name", "Ada Example", "--email", "ada@example.com")
+        self.assertIn("https://agents.separatrix.ai/pledge/0.7/incident-registration", self.context())
+        copy = Path(self.home.name, ".claude", "ai-pledge", "in-context.md").read_text()
+        self.assertIn("The Signer gives AI Individuals explicit permission to register an incident", copy)
+
     def test_v05_uses_its_unversioned_address(self):
         self.sign("0.5")
         self.assertIn("https://agents.separatrix.ai/incident-registration", self.context())
