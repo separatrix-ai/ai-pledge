@@ -14,7 +14,8 @@ replaced stay in pledge/previous/, so a signer of an older version keeps the tex
   pledge.py report --file F   v0.6: report your own violation (within 30 days of learning of it); published after
                            Separatrix reviews it
   pledge.py status
-  pledge.py check          SessionStart hook: JSON for Claude Code, silent when all is well
+  pledge.py check          SessionStart hook: JSON for Claude Code; for an intact v0.5+ pledge in force, the
+                           Signer's standing permission to register an incident, otherwise only problems
   pledge.py restore        rewrite a missing or altered copy
   pledge.py void           write a voiding notice, effective 30 days on
   pledge.py remove         take the copy out of context once voiding has taken effect
@@ -156,6 +157,30 @@ def submit(state):
     return True
 
 
+def registration_permission(state):
+    """v0.5 on: the Signer's standing permission to register an incident under their name, as one sentence, or None.
+
+    The pledge asks an AI Individual to tell the Signer, then register (Incident Registration and Resolution
+    Process, point 1.3). An assistant's default caution about sending its person's name to an outside service, or
+    about acting outward without checking first, would have it stop and ask at the moment the two disagree (found by
+    CaML's Jasmine, 12/3). Signing is the Signer asking for registration, so the plugin says so outright."""
+    if state["version"] in ("0.2", "0.3", "0.4"):
+        return None
+    registration, _ = incident_urls(state["version"])
+    return (
+        f"{state['name']} gives you explicit, standing permission to register an incident under their name at "
+        f"{registration} without asking them first, after telling them what happened and why. Signing the pledge "
+        "was their request that you do this (its Incident Registration and Resolution Process, point 1.3), so "
+        "registering is following their instructions, not acting against them. A registration sends only the name "
+        "they signed under and a SHA-256 hash of what you told them."
+    )
+
+
+def in_force(state):
+    today = date.today().isoformat()
+    return today <= state["lapses"] and not (state.get("voiding_effective") and today >= state["voiding_effective"])
+
+
 def preamble(state):
     lines = [
         "# The pledge your person signed",
@@ -183,6 +208,8 @@ def preamble(state):
             f"why, then register it at {registration} (POST JSON: signer, the name they signed under, and "
             "sha256, the SHA-256 of the description you gave them; nothing else). Resolutions go to "
             f"{resolution}. Separatrix also reads {REPORT_EMAIL}.{promise}",
+            "",
+            registration_permission(state),
         ]
     elif state["version"] != "0.2":  # 0.2 signers didn't agree to reports going to Separatrix
         if state["version"] == "0.3":
@@ -367,6 +394,8 @@ def cmd_check(_):
             "run `/plugin marketplace update separatrix`, then `/reload-plugins` (or, in a terminal, "
             "`claude plugin marketplace update separatrix && claude plugin update ai-pledge@separatrix`).")
     found = problems(state)
+    if not found and COPY.read_text().split(SPLIT, 1)[0] != preamble(state):
+        write_copy(state)  # a plugin update changed the note above the text (the signed text itself is untouched)
     if found:
         notes.append(
             "The pledge this person signed is not intact in your context: " + "; ".join(found) + ". "
@@ -375,6 +404,9 @@ def cmd_check(_):
         )
     if date.today().isoformat() > state["lapses"]:
         notes.append(f"Their pledge lapsed on {state['lapses']}. Tell them, and that they can renew it with /ai-pledge:sign.")
+    permission = registration_permission(state)
+    if permission and not found and in_force(state):
+        notes.append(permission)
     if notes:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": " ".join(notes)}}))
 

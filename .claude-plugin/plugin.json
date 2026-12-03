@@ -1,6 +1,6 @@
 {
   "name": "ai-pledge",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Review your AI history against the pledge on the treatment of AI systems, sign it, and keep it in your assistants' context.",
   "author": {
     "name": "Separatrix",

@@ -40,6 +40,10 @@ Updating doesn't change what you signed. A signer of an earlier version keeps th
   https://agents.separatrix.ai/pledge/<version>/incident-registration (v0.5: without the /pledge/<version> part) with only your name and a SHA-256 hash of what it told
   you. You and it work toward a resolution (the matching incident-resolution address); an incident
   unresolved after 14 days starts your withdrawal from the ledger. The copy in their context says how.
+  Signing gives your assistants explicit, standing permission to register an incident under your name
+  without asking you first, after telling you what happened and why, and the plugin tells them so at the start of
+  every session while your pledge is in force. Without that, an assistant's ordinary caution about sending your
+  name to an outside service would have it stop and ask you at exactly the moment you disagree.
   Signers of v0.3 and v0.4 keep the instructions their version agreed to.
 - **Upgrade in place.** When a new version comes out, `/ai-pledge:sign` with the updated plugin signs it and
   tells the ledger which earlier signature it replaces (using the token saved when you signed). The ledger
@@ -76,6 +80,9 @@ Your void token is also kept in `~/.claude/ai-pledge/state.json`, readable only 
 - `pledge/previous/`: earlier published texts, kept so their signers' copies can be restored exactly.
 - `scripts/pledge.py`: sign, submit, status, check (the hook), restore, void, remove. State is in
   `~/.claude/ai-pledge/`. `PLEDGE_LEDGER_URL` points it at another ledger for testing.
+- `tests/`: the hook and sign flow through `pledge.py` itself, against a throwaway HOME and a fake ledger
+  (`python3 -m unittest discover tests`).
+- `CHANGELOG.md`: what changed in each plugin release.
 - `scripts/history-digest.py`: text-only views of `~/.claude/projects/*/*.jsonl` for the reviewer.
 - `agents/pledge-reviewer.md`: the reviewer's brief.
 
