@@ -70,6 +70,15 @@ class Hook(unittest.TestCase):
         copy = Path(self.home.name, ".claude", "ai-pledge", "in-context.md").read_text()
         self.assertIn("standing permission to register an incident", copy)
 
+    def test_hash_is_of_the_exact_text_shown(self):
+        # Both the hook and the copy tell the assistant to hash the description it showed, not a rewording of it.
+        self.sign("0.6")
+        copy = Path(self.home.name, ".claude", "ai-pledge", "in-context.md").read_text()
+        for ctx in (self.context(), copy):
+            self.assertIn("Give them the description as its own fenced block, and hash exactly the text inside it, "
+                          "byte for byte", ctx)
+            self.assertIn("never a summary or a rewording of it", ctx)
+
     def test_v05_uses_its_unversioned_address(self):
         self.sign("0.5")
         self.assertIn("https://agents.separatrix.ai/incident-registration", self.context())

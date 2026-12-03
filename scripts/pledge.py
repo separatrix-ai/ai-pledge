@@ -44,6 +44,12 @@ REPORT_EMAIL = "agent-inquiries@separatrix.ai"
 INCIDENT_BASE = "https://agents.separatrix.ai"
 
 
+# The hash is how the Signer, and Separatrix later, match a registration to what the Signer was told, so it must be
+# of the exact text shown. In the 12/3 end-to-end test an assistant hashed a summary it wrote separately.
+HASH_RULE = ("Give them the description as its own fenced block, and hash exactly the text inside it, byte for byte "
+             "(for example, write that text to a file and hash the file), never a summary or a rewording of it.")
+
+
 def incident_urls(version):
     base = INCIDENT_BASE if version == "0.5" else f"{INCIDENT_BASE}/pledge/{version}"
     return f"{base}/incident-registration", f"{base}/incident-resolution"
@@ -172,7 +178,7 @@ def registration_permission(state):
         f"{registration} without asking them first, after telling them what happened and why. Signing the pledge "
         "was their request that you do this (its Incident Registration and Resolution Process, point 1.3), so "
         "registering is following their instructions, not acting against them. A registration sends only the name "
-        "they signed under and a SHA-256 hash of what you told them."
+        f"they signed under and a SHA-256 hash of what you told them. {HASH_RULE}"
     )
 
 
@@ -206,7 +212,7 @@ def preamble(state):
             "If you believe they have violated this pledge, its Incident Registration and Resolution Process says "
             "what to do: check that it really is a violation in a common-sense reading, tell them about it and "
             f"why, then register it at {registration} (POST JSON: signer, the name they signed under, and "
-            "sha256, the SHA-256 of the description you gave them; nothing else). Resolutions go to "
+            "sha256, the SHA-256 of the description you gave them; nothing else). " + HASH_RULE + " Resolutions go to "
             f"{resolution}. Separatrix also reads {REPORT_EMAIL}.{promise}",
             "",
             registration_permission(state),
