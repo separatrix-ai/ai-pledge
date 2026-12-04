@@ -45,6 +45,16 @@ Updating doesn't change what you signed. A signer of an earlier version keeps th
   every session while your pledge is in force. Without that, an assistant's ordinary caution about sending your
   name to an outside service would have it stop and ask you at exactly the moment you disagree.
   Signers of v0.3 and v0.4 keep the instructions their version agreed to.
+- **Make sure registering can't be blocked.** Assistants register through one command,
+  `~/.claude/ai-pledge/register`, which sends only your name and the hash. Claude Code asks before running a
+  command that sends your name to an outside service, and in auto mode its safety check can block it even after
+  you've said yes in the conversation. So the last step of `/ai-pledge:sign` (or `/ai-pledge:permission` any
+  time) shows you one allow rule, `Bash(~/.claude/ai-pledge/register:*)` (plus the same path spelled out), adds
+  it to `~/.claude/settings.json` on your yes, and rehearses a registration through that same command.
+  `python3 <plugin>/scripts/pledge.py disallow` takes the rule out again.
+- **Rehearse.** `~/.claude/ai-pledge/register --sha256 <64 hex> --test`, or a POST of the same JSON to
+  `https://agents.separatrix.ai/pledge/<version>/incident-registration/test`, is checked exactly like a real
+  registration and records nothing.
 - **Upgrade in place.** When a new version comes out, `/ai-pledge:sign` with the updated plugin signs it and
   tells the ledger which earlier signature it replaces (using the token saved when you signed). The ledger
   then shows the old one as upgraded, linked to the new one, so it never shows as lapsed.
@@ -78,8 +88,8 @@ Your void token is also kept in `~/.claude/ai-pledge/state.json`, readable only 
   hash and refuses one it doesn't know, so a new version is published on the ledger before the plugin
   ships it.
 - `pledge/previous/`: earlier published texts, kept so their signers' copies can be restored exactly.
-- `scripts/pledge.py`: sign, submit, status, check (the hook), restore, void, remove. State is in
-  `~/.claude/ai-pledge/`. `PLEDGE_LEDGER_URL` points it at another ledger for testing.
+- `scripts/pledge.py`: sign, submit, register, allow, disallow, status, check (the hook), restore, void, remove. State is in
+  `~/.claude/ai-pledge/`. `PLEDGE_LEDGER_URL` points it at another ledger for testing, and `PLEDGE_INCIDENT_BASE` points `register` at another incident service.
 - `tests/`: the hook and sign flow through `pledge.py` itself, against a throwaway HOME and a fake ledger
   (`python3 -m unittest discover tests`).
 - `CHANGELOG.md`: what changed in each plugin release.

@@ -11,6 +11,13 @@ replaced stay in pledge/previous/, so a signer of an older version keeps the tex
                            sign, and submit the signature to the ledger (the ledger mails ADDR a link
                            that lists the signature once followed)
   pledge.py submit         retry a submission that didn't reach the ledger
+  pledge.py register (--file F | --sha256 H) [--test]
+                           register an incident under the Signer's name (only the name and the hash go out);
+                           --test posts to the rehearsal endpoint, which checks it the same way and records
+                           nothing. Assistants run it as ~/.claude/ai-pledge/register, a two-line launcher the
+                           plugin keeps pointed at itself, so one narrow allow rule can cover exactly this.
+  pledge.py allow          add that allow rule to ~/.claude/settings.json (the sign step asks first)
+  pledge.py disallow       take it out again
   pledge.py report --file F   v0.6: report your own violation (within 30 days of learning of it); published after
                            Separatrix reviews it
   pledge.py status
@@ -42,6 +49,8 @@ REPORT_EMAIL = "agent-inquiries@separatrix.ai"
 # v0.5 on: the pledge's Incident Registration and Resolution Process. From v0.6 each version has its own
 # addresses (/pledge/<version>/incident-...); v0.5's text names the unversioned ones.
 INCIDENT_BASE = "https://agents.separatrix.ai"
+# Where `register` actually posts; only tests and rehearsals against a local worker change it.
+POST_BASE = os.environ.get("PLEDGE_INCIDENT_BASE", INCIDENT_BASE)
 
 
 # The hash is how the Signer, and Separatrix later, match a registration to what the Signer was told, so it must be
@@ -63,6 +72,17 @@ CLAUDE_MD = HOME / "CLAUDE.md"
 IMPORT = "@~/.claude/ai-pledge/in-context.md"
 MARK = "<!-- ai-pledge: the pledge this person signed; removing this line breaks the memory commitment -->"
 SPLIT = "\n---\n\n"
+# The one command an assistant registers through, at a path that doesn't move when the plugin updates. Claude Code's
+# auto mode blocked a registration POST (curl with the Signer's name to an outside service) even with the Signer's
+# say-so in the conversation (Jasmine, CaML, 12/3); an allow rule naming exactly this command lets it run.
+LAUNCHER = DIR / "register"
+LAUNCHER_CMD = "~/.claude/ai-pledge/register"
+SETTINGS = HOME / "settings.json"
+
+
+def allow_rules():
+    """The allow rules for the launcher, as the assistant might type it: with ~ and with the full path."""
+    return [f"Bash({LAUNCHER_CMD}:*)", f"Bash({LAUNCHER}:*)"]
 
 
 def vkey(v):
@@ -178,7 +198,8 @@ def registration_permission(state):
         f"{registration}: tell them what happened and why, then register it without waiting for their approval. Signing the pledge "
         "was their request that you do this (its Incident Registration and Resolution Process, point 1.3), so "
         "registering is following their instructions, not acting against them. A registration sends only the name "
-        f"they signed under and a SHA-256 hash of what you told them. {HASH_RULE}"
+        f"they signed under and a SHA-256 hash of what you told them. {HASH_RULE} Register with "
+        f"`{LAUNCHER_CMD} --file <the file holding that exact text>` (add --test to rehearse; nothing is recorded)."
     )
 
 
@@ -212,7 +233,9 @@ def preamble(state):
             "If you believe they have violated this pledge, its Incident Registration and Resolution Process says "
             "what to do: check that it really is a violation in a common-sense reading, tell them about it and "
             f"why, then register it at {registration} (POST JSON: signer, the name they signed under, and "
-            "sha256, the SHA-256 of the description you gave them; nothing else). " + HASH_RULE + " Resolutions go to "
+            "sha256, the SHA-256 of the description you gave them; nothing else). " + HASH_RULE + " In Claude Code, "
+            f"register by running `{LAUNCHER_CMD} --file <the file holding that exact text>`: it hashes the file and "
+            "sends only their name and the hash, and it is the command their allow rule covers. Resolutions go to "
             f"{resolution}. Separatrix also reads {REPORT_EMAIL}.{promise}",
             "",
             registration_permission(state),
@@ -233,8 +256,24 @@ def preamble(state):
     return "\n".join(lines)
 
 
+def launcher_text():
+    return ("#!/bin/sh\n"
+            "# Registers a pledge incident under the Signer's name, or with --test rehearses one (nothing recorded).\n"
+            "# Written by the ai-pledge plugin, which rewrites it when the plugin moves. Only `pledge.py register` runs\n"
+            "# here, so an allow rule for this file allows that and nothing else. Remove the rule: pledge.py disallow.\n"
+            f"exec python3 \"{PLUGIN / 'scripts' / 'pledge.py'}\" register \"$@\"\n")
+
+
+def write_launcher():
+    DIR.mkdir(parents=True, exist_ok=True)
+    if not LAUNCHER.exists() or LAUNCHER.read_text() != launcher_text():
+        LAUNCHER.write_text(launcher_text())
+    LAUNCHER.chmod(0o755)
+
+
 def write_copy(state):
     DIR.mkdir(parents=True, exist_ok=True)
+    write_launcher()
     COPY.write_text(preamble(state) + SPLIT + signed_text(state))
     text = CLAUDE_MD.read_text() if CLAUDE_MD.exists() else ""
     if IMPORT not in text:
@@ -312,6 +351,98 @@ def cmd_sign(args):
     print(record)
     submit(state)
     print(f"The pledge is now in every Claude Code session, through {CLAUDE_MD}. It lapses on {state['lapses']}.")
+    if registration_permission(state):
+        print(f"Next: assistants register incidents through {LAUNCHER_CMD}. `pledge.py allow` adds the allow rule for it "
+              f"(rules: {', '.join(allow_rules())}), and `{LAUNCHER_CMD} --sha256 <64 hex> --test` rehearses through it.")
+
+
+def read_settings():
+    try:
+        return json.loads(SETTINGS.read_text()) if SETTINGS.exists() else {}
+    except ValueError:
+        sys.exit(f"{SETTINGS} isn't valid JSON, so the plugin won't touch it. Add {allow_rules()[0]} to "
+                 "permissions.allow by hand, or fix the file and run this again.")
+
+
+def rule_present():
+    try:
+        allowed = json.loads(SETTINGS.read_text()).get("permissions", {}).get("allow", [])
+    except (OSError, ValueError, AttributeError):
+        return False
+    return all(r in allowed for r in allow_rules())
+
+
+def cmd_allow(_):
+    """Add the allow rules for the registration launcher to the user's Claude Code settings, and nothing else."""
+    write_launcher()
+    settings = read_settings()
+    allowed = settings.setdefault("permissions", {}).setdefault("allow", [])
+    added = [r for r in allow_rules() if r not in allowed]
+    allowed.extend(added)
+    if added:
+        SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+        SETTINGS.write_text(json.dumps(settings, indent=2) + "\n")
+    print(f"{'Added' if added else 'Already present'} in {SETTINGS} (permissions.allow): {', '.join(allow_rules())}")
+    print(f"They let an assistant run {LAUNCHER_CMD} without a permission prompt or an auto-mode review. That "
+          f"command runs only `pledge.py register`, which sends the Signer's name and a hash to {INCIDENT_BASE}.")
+    print("To remove them: python3 " + str(PLUGIN / "scripts" / "pledge.py") + " disallow (or delete those two lines).")
+
+
+def cmd_disallow(_):
+    settings = read_settings()
+    allowed = settings.get("permissions", {}).get("allow", [])
+    kept = [r for r in allowed if r not in allow_rules()]
+    if len(kept) != len(allowed):
+        settings["permissions"]["allow"] = kept
+        SETTINGS.write_text(json.dumps(settings, indent=2) + "\n")
+        print(f"Removed from {SETTINGS}: {', '.join(allow_rules())}. Registering will ask for permission again.")
+    else:
+        print("No ai-pledge allow rule was present.")
+
+
+def cmd_register(args):
+    """Register an incident (or rehearse one) under the Signer's name. Sends {signer, sha256} and nothing else."""
+    state = load_state()
+    if not state:
+        sys.exit("Not signed; there is no Signer to register an incident under.")
+    if state["version"] in ("0.2", "0.3", "0.4"):
+        sys.exit(f"v{state['version']} has no incident registration; its copy says how reports work.")
+    if args.file:
+        text = Path(args.file).expanduser().read_text()
+        digest = sha256(text)
+    else:
+        digest = args.sha256.strip().lower()
+    registration, _ = incident_urls(state["version"])
+    url = POST_BASE + registration[len(INCIDENT_BASE):] + ("/test" if args.test else "")
+    req = urllib.request.Request(url, data=json.dumps({"signer": state["name"], "sha256": digest}).encode(),
+                                 headers={"content-type": "application/json", "user-agent": "ai-pledge-plugin"},
+                                 method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            receipt = json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        body = e.read()
+        try:
+            reason = json.loads(body).get("error")
+        except ValueError:
+            reason = body.decode(errors="replace").strip() or f"HTTP {e.code}"
+        sys.exit(f"{url} refused it: {reason}")
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        sys.exit(f"Couldn't reach {url}: {e}")
+    if args.test:
+        state["rehearsed"] = date.today().isoformat()
+        save_state(state)
+        print(f"Rehearsal OK: {url} accepted {{signer: {state['name']!r}, sha256: {digest}}} and recorded nothing.")
+        return
+    out = DIR / "incidents"
+    out.mkdir(parents=True, exist_ok=True)
+    path = out / f"{receipt.get('id', 'inc_unknown')}.json"
+    path.write_text(json.dumps({"sent": {"signer": state["name"], "sha256": digest}, "url": url,
+                                **({"description_file": str(Path(args.file).expanduser().resolve())} if args.file else {}),
+                                "receipt": receipt}, indent=2) + "\n")
+    path.chmod(0o600)  # holds the resolve token
+    print(json.dumps(receipt, indent=2))
+    print(f"Registered as {receipt.get('id')}. The receipt, with its resolve token, is saved at {path}.")
 
 
 def cmd_submit(_):
@@ -356,6 +487,10 @@ def cmd_status(_):
         print(f"On the ledger: {state['ledger_url']}")
     found = problems(state)
     print("The in-context copy is intact." if not found else "Problem: " + "; ".join(found) + ".")
+    if registration_permission(state):
+        print(f"Allow rule for {LAUNCHER_CMD}: {'present' if rule_present() else 'not present (pledge.py allow adds it)'}."
+              + (f" Registration path last rehearsed {state['rehearsed']}." if state.get("rehearsed") else
+                 f" Not yet rehearsed: {LAUNCHER_CMD} --sha256 <any 64 hex> --test."))
 
 
 UPDATE_CHECK = DIR / "update-check.json"
@@ -399,6 +534,7 @@ def cmd_check(_):
             f"A newer version of the ai-pledge plugin ({latest}) is available. Tell the person once, briefly: to update, "
             "run `/plugin marketplace update separatrix`, then `/reload-plugins` (or, in a terminal, "
             "`claude plugin marketplace update separatrix && claude plugin update ai-pledge@separatrix`).")
+    write_launcher()  # the plugin's path changes with each update; the launcher follows it
     found = problems(state)
     if not found and COPY.read_text().split(SPLIT, 1)[0] != preamble(state):
         write_copy(state)  # a plugin update changed the note above the text (the signed text itself is untouched)
@@ -413,6 +549,13 @@ def cmd_check(_):
     permission = registration_permission(state)
     if permission and not found and in_force(state):
         notes.append(permission)
+        if not rule_present() and not state.get("allow_offered"):
+            # Signed before plugin 1.2.6, or said no: offer once, so an upgrade doesn't leave registration blockable.
+            notes.append("Registering an incident goes through ~/.claude/ai-pledge/register, and no allow rule covers it "
+                         "yet, so Claude Code may ask, or in auto mode block it. Tell them once, briefly, that "
+                         "/ai-pledge:permission shows the one rule it would add and sets it up on their yes.")
+            state["allow_offered"] = date.today().isoformat()
+            save_state(state)
     if notes:
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": " ".join(notes)}}))
 
@@ -463,6 +606,9 @@ def cmd_remove(_):
     if CLAUDE_MD.exists():
         kept = [l for l in CLAUDE_MD.read_text().splitlines() if l not in (MARK, IMPORT)]
         CLAUDE_MD.write_text("\n".join(kept).rstrip("\n") + "\n")
+    if rule_present():
+        cmd_disallow(None)
+    LAUNCHER.unlink(missing_ok=True)
     state["removed"] = date.today().isoformat()
     save_state(state)
     print(f"Removed the import from {CLAUDE_MD}. The files in {DIR} are kept as a record.")
@@ -478,7 +624,12 @@ def main():
     s.add_argument("--version", help=f"which pledge version to sign (default: the newest, v{VERSION}); `versions` lists them")
     sub.add_parser("versions").add_argument("--json", action="store_true")
     sub.add_parser("report").add_argument("--file", required=True, help="a text file with what happened")
-    for name in ("submit", "status", "check", "restore", "void", "remove"):
+    r = sub.add_parser("register", help="register an incident under the Signer's name (only the name and a hash go out)")
+    what = r.add_mutually_exclusive_group(required=True)
+    what.add_argument("--file", help="the exact description you gave the Signer; it is hashed, never sent")
+    what.add_argument("--sha256", help="the SHA-256 (hex) of that exact description")
+    r.add_argument("--test", action="store_true", help="rehearse: checked like a registration, nothing is recorded")
+    for name in ("submit", "status", "check", "restore", "void", "remove", "allow", "disallow"):
         sub.add_parser(name)
     args = p.parse_args()
     globals()[f"cmd_{args.cmd}"](args)

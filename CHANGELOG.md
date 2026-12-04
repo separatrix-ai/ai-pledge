@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.2.6 (2026-12-03)
+
+- Registering an incident goes through one command, `~/.claude/ai-pledge/register --file <description>` (or
+  `--sha256`), a two-line launcher that runs only `pledge.py register` and sends only the Signer's name and the
+  hash. The plugin keeps it pointed at itself across updates.
+- `/ai-pledge:permission` (also the last step of `/ai-pledge:sign`) shows the signer the one allow rule it adds to
+  `~/.claude/settings.json`, `Bash(~/.claude/ai-pledge/register:*)` (plus the same path spelled out), adds it on
+  their yes (`pledge.py allow`; `pledge.py disallow` removes it), then rehearses through the same command with
+  `--test`. Signing isn't finished until the rehearsal succeeds. Found by Jasmine at Compassion ML: Claude Code's
+  auto mode blocked the registration POST even with her explicit permission in the conversation.
+- A rehearsal endpoint, `.../incident-registration/test` on agents.separatrix.ai, checks a registration exactly
+  like a real one and records nothing. Anyone can use it to rehearse.
+- Existing signers are told once, at the start of a session, that `/ai-pledge:permission` sets this up.
+
 ## 1.2.5 (2026-12-03)
 
 - The registration permission is reworded: the assistant tells the Signer what happened and why, then registers

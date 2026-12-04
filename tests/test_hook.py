@@ -16,7 +16,16 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "pledge.py"
 
 class FakeLedger(BaseHTTPRequestHandler):
     def do_POST(self):
-        self.rfile.read(int(self.headers["content-length"]))
+        body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        if "incident-registration" in self.path:  # stands in for agents.separatrix.ai
+            self.server.incidents.append((self.path, body))
+            test = self.path.endswith("/test")
+            out = json.dumps({"ok": True, "test": True} if test else {"ok": True, "id": "inc_7", "resolve_token": "rt_x"}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(out)
+            return
         out = json.dumps({"id": "sig_test", "token": "tok", "version": self.server.version, "signed": date.today().isoformat(),
                           "lapses": (date.today() + timedelta(days=30)).isoformat(), "url": "http://ledger/#sig_test",
                           "confirmation": {"status": "pending", "days": 7}}).encode()
@@ -33,9 +42,10 @@ class Hook(unittest.TestCase):
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
         self.server = HTTPServer(("127.0.0.1", 0), FakeLedger)
+        self.server.incidents = []
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
-        self.env = {**os.environ, "HOME": self.home.name,
-                    "PLEDGE_LEDGER_URL": f"http://127.0.0.1:{self.server.server_port}"}
+        base = f"http://127.0.0.1:{self.server.server_port}"
+        self.env = {**os.environ, "HOME": self.home.name, "PLEDGE_LEDGER_URL": base, "PLEDGE_INCIDENT_BASE": base}
         # The once-a-day plugin update check reads this cache first, so the tests never reach GitHub.
         d = Path(self.home.name, ".claude", "ai-pledge")
         d.mkdir(parents=True)
@@ -113,6 +123,74 @@ class Hook(unittest.TestCase):
         head2, text2 = copy.read_text().split("\n---\n\n", 1)
         self.assertEqual(text2, text)
         self.assertIn("standing permission", head2)
+
+
+    # Registration goes through one launcher at a fixed path, which one allow rule covers.
+    def launcher(self, *args, check=True):
+        return subprocess.run([str(Path(self.home.name, ".claude", "ai-pledge", "register")), *args], env=self.env,
+                              capture_output=True, text=True, check=check)
+
+    def test_rehearsal_through_the_launcher_sends_only_name_and_hash_and_records_it(self):
+        self.sign("0.6")
+        self.launcher("--sha256", "A" * 64, "--test")
+        self.assertEqual(self.server.incidents, [("/pledge/0.6/incident-registration/test", {"signer": "Ada Example", "sha256": "a" * 64})])
+        self.assertEqual(json.loads(self.state_path().read_text())["rehearsed"], date.today().isoformat())
+        self.assertIn("rehearsed", self.run_pledge("status").stdout)
+
+    def test_register_hashes_the_file_and_keeps_the_receipt(self):
+        self.sign("0.6")
+        desc = Path(self.home.name, "desc.md")
+        desc.write_text("You told me the eval was a real deployment.\n")
+        out = self.launcher("--file", str(desc)).stdout
+        import hashlib
+        self.assertEqual(self.server.incidents[0][1]["sha256"], hashlib.sha256(desc.read_bytes()).hexdigest())
+        self.assertEqual(self.server.incidents[0][0], "/pledge/0.6/incident-registration")
+        receipt = Path(self.home.name, ".claude", "ai-pledge", "incidents", "inc_7.json")
+        self.assertEqual(json.loads(receipt.read_text())["receipt"]["resolve_token"], "rt_x")
+        self.assertIn("inc_7", out)
+
+    def test_the_hook_names_the_launcher(self):
+        self.sign("0.6")
+        self.assertIn("~/.claude/ai-pledge/register --file", self.context())
+
+    def test_launcher_follows_the_plugin(self):
+        self.sign("0.6")
+        launcher = Path(self.home.name, ".claude", "ai-pledge", "register")
+        launcher.write_text("#!/bin/sh\nexec python3 /old/plugin/scripts/pledge.py register \"$@\"\n")
+        self.context()
+        self.assertIn(str(SCRIPT), launcher.read_text())
+
+    def test_allow_adds_exactly_the_rule_and_disallow_takes_it_out(self):
+        settings = Path(self.home.name, ".claude", "settings.json")
+        settings.write_text(json.dumps({"model": "opus", "permissions": {"allow": ["Bash(ls:*)"], "deny": ["Bash(rm:*)"]}}))
+        self.sign("0.6")
+        out = self.run_pledge("allow").stdout
+        s = json.loads(settings.read_text())
+        rules = ["Bash(~/.claude/ai-pledge/register:*)", f"Bash({Path(self.home.name, '.claude', 'ai-pledge', 'register')}:*)"]
+        self.assertEqual(s["permissions"]["allow"], ["Bash(ls:*)", *rules])
+        self.assertEqual((s["model"], s["permissions"]["deny"]), ("opus", ["Bash(rm:*)"]))
+        self.assertIn("disallow", out)
+        self.run_pledge("allow")  # idempotent
+        self.assertEqual(json.loads(settings.read_text())["permissions"]["allow"], ["Bash(ls:*)", *rules])
+        self.run_pledge("disallow")
+        self.assertEqual(json.loads(settings.read_text())["permissions"]["allow"], ["Bash(ls:*)"])
+
+    def test_hook_offers_the_rule_once_when_its_missing(self):
+        self.sign("0.6")
+        self.assertIn("/ai-pledge:permission", self.context())
+        self.assertNotIn("/ai-pledge:permission", self.context())
+
+    def test_no_offer_once_the_rule_is_there(self):
+        self.sign("0.6")
+        self.run_pledge("allow")
+        self.assertNotIn("/ai-pledge:permission", self.context())
+
+    def test_register_refused_says_why(self):
+        self.sign("0.4")
+        r = self.launcher("--sha256", "a" * 64, check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("no incident registration", r.stderr)
+        self.assertEqual(self.server.incidents, [])
 
 
 if __name__ == "__main__":
