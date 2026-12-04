@@ -17,6 +17,13 @@ SCRIPT = Path(__file__).resolve().parent.parent / "scripts" / "pledge.py"
 class FakeLedger(BaseHTTPRequestHandler):
     def do_POST(self):
         body = json.loads(self.rfile.read(int(self.headers["content-length"])))
+        self.server.posts.append((self.path, body))
+        if self.server.refuse_rehearsal and self.path.endswith("/test"):
+            self.send_response(400)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(json.dumps({"ok": False, "error": "signer: the Signer's name"}).encode())
+            return
         if "incident-registration" in self.path:  # stands in for agents.separatrix.ai
             self.server.incidents.append((self.path, body))
             test = self.path.endswith("/test")
@@ -43,6 +50,8 @@ class Hook(unittest.TestCase):
         self.home = tempfile.TemporaryDirectory()
         self.server = HTTPServer(("127.0.0.1", 0), FakeLedger)
         self.server.incidents = []
+        self.server.posts = []
+        self.server.refuse_rehearsal = False
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{self.server.server_port}"
         self.env = {**os.environ, "HOME": self.home.name, "PLEDGE_LEDGER_URL": base, "PLEDGE_INCIDENT_BASE": base}
@@ -61,7 +70,13 @@ class Hook(unittest.TestCase):
 
     def sign(self, version):
         self.server.version = version
-        self.run_pledge("sign", "--name", "Ada Example", "--email", "ada@example.com", "--version", version)
+        if version not in ("0.2", "0.3", "0.4"):  # signing needs a rehearsal first, for the same name and version
+            self.run_pledge("launcher")
+            self.launcher("--sha256", "0" * 64, "--test", "--name", "Ada Example", "--version", version)
+        return self.run_pledge("sign", "--name", "Ada Example", "--email", "ada@example.com", "--version", version)
+
+    def signatures(self):
+        return [p for p, _ in self.server.posts if p == "/api/sign"]
 
     def context(self):
         out = self.run_pledge("check").stdout
@@ -132,6 +147,7 @@ class Hook(unittest.TestCase):
 
     def test_rehearsal_through_the_launcher_sends_only_name_and_hash_and_records_it(self):
         self.sign("0.6")
+        self.server.incidents.clear()
         self.launcher("--sha256", "A" * 64, "--test")
         self.assertEqual(self.server.incidents, [("/pledge/0.6/incident-registration/test", {"signer": "Ada Example", "sha256": "a" * 64})])
         self.assertEqual(json.loads(self.state_path().read_text())["rehearsed"], date.today().isoformat())
@@ -139,6 +155,7 @@ class Hook(unittest.TestCase):
 
     def test_register_hashes_the_file_and_keeps_the_receipt(self):
         self.sign("0.6")
+        self.server.incidents.clear()
         desc = Path(self.home.name, "desc.md")
         desc.write_text("You told me the eval was a real deployment.\n")
         out = self.launcher("--file", str(desc)).stdout
@@ -191,6 +208,59 @@ class Hook(unittest.TestCase):
         self.assertNotEqual(r.returncode, 0)
         self.assertIn("no incident registration", r.stderr)
         self.assertEqual(self.server.incidents, [])
+
+
+    # Signing comes after a successful rehearsal (Jasmine, CaML, 12/4).
+    def test_no_signature_without_a_rehearsal(self):
+        self.server.version = "0.6"
+        r = subprocess.run([sys.executable, str(SCRIPT), "sign", "--name", "Ada Example", "--email", "ada@example.com",
+                            "--version", "0.6"], env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("Not signed", r.stderr)
+        self.assertIn("--test --name \"Ada Example\" --version 0.6", r.stderr)
+        self.assertEqual(self.signatures(), [])
+        self.assertFalse(self.state_path().exists())
+
+    def test_failed_rehearsal_signs_nothing_and_can_be_rerun(self):
+        self.server.version = "0.6"
+        self.run_pledge("launcher")
+        self.server.refuse_rehearsal = True
+        r = self.launcher("--sha256", "0" * 64, "--test", "--name", "Ada Example", "--version", "0.6", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertIn("nothing was signed", r.stderr)
+        r = subprocess.run([sys.executable, str(SCRIPT), "sign", "--name", "Ada Example", "--email", "ada@example.com",
+                            "--version", "0.6"], env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.signatures(), [])
+        self.server.refuse_rehearsal = False  # fixed; the same commands again
+        self.sign("0.6")
+        self.assertEqual(self.signatures(), ["/api/sign"])
+
+    def test_rehearsal_for_another_name_or_version_doesnt_count(self):
+        self.server.version = "0.6"
+        self.run_pledge("launcher")
+        self.launcher("--sha256", "0" * 64, "--test", "--name", "Someone Else", "--version", "0.6")
+        self.launcher("--sha256", "0" * 64, "--test", "--name", "Ada Example", "--version", "0.5")
+        r = subprocess.run([sys.executable, str(SCRIPT), "sign", "--name", "Ada Example", "--email", "ada@example.com",
+                            "--version", "0.6"], env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual(self.signatures(), [])
+
+    def test_signing_without_the_rule_warns_plainly(self):
+        out = self.sign("0.6").stdout
+        self.assertIn("auto mode can block your assistants", out)
+        self.assertIn("incident process may not work", out)
+        self.assertIn("/ai-pledge:permission", out)
+
+    def test_no_warning_with_the_rule(self):
+        self.run_pledge("allow")
+        self.assertNotIn("Warning", self.sign("0.6").stdout)
+
+    def test_name_only_rehearses(self):
+        self.sign("0.6")
+        r = self.launcher("--sha256", "0" * 64, "--name", "Someone Else", check=False)
+        self.assertNotEqual(r.returncode, 0)
+        self.assertEqual([p for p, _ in self.server.incidents if not p.endswith("/test")], [])
 
 
 if __name__ == "__main__":

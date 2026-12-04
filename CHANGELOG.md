@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.7 (2026-12-04)
+
+- The signature goes to the ledger only after a successful rehearsal. `/ai-pledge:sign` now sets up and rehearses
+  registration before signing, through the same launcher, with the name and version about to be signed
+  (`~/.claude/ai-pledge/register --sha256 <64 hex> --test --name "<name>" --version <v>`), and `pledge.py sign`
+  refuses a v0.5+ signature without a successful rehearsal for that name and version in the last 7 days. If the
+  rehearsal fails, nothing is signed; it says what broke, and the same commands can be run again once it's fixed.
+  `pledge.py launcher` puts the launcher in place before signing. Found by Jasmine at Compassion ML.
+- Declining the allow rule is still allowed, and signing goes on, but the sign step says plainly that without it
+  Claude Code's auto mode can block incident registration, so the pledge's incident process may not work, and
+  that `/ai-pledge:permission` adds it later. `pledge.py sign` prints the same warning when the rule is missing.
+  Found by Jasmine at Compassion ML.
+
 ## 1.2.6 (2026-12-03)
 
 - Registering an incident goes through one command, `~/.claude/ai-pledge/register --file <description>` (or

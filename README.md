@@ -48,11 +48,13 @@ Updating doesn't change what you signed. A signer of an earlier version keeps th
 - **Make sure registering can't be blocked.** Assistants register through one command,
   `~/.claude/ai-pledge/register`, which sends only your name and the hash. Claude Code asks before running a
   command that sends your name to an outside service, and in auto mode its safety check can block it even after
-  you've said yes in the conversation. So the last step of `/ai-pledge:sign` (or `/ai-pledge:permission` any
-  time) shows you one allow rule, `Bash(~/.claude/ai-pledge/register:*)` (plus the same path spelled out), adds
-  it to `~/.claude/settings.json` on your yes, and rehearses a registration through that same command.
+  you've said yes in the conversation. So before anything is signed, `/ai-pledge:sign` (or `/ai-pledge:permission`
+  any time) shows you one allow rule, `Bash(~/.claude/ai-pledge/register:*)` (plus the same path spelled out), adds
+  it to `~/.claude/settings.json` on your yes, and rehearses a registration through that same command. You can
+  decline the rule and still sign, but then auto mode can block registration and the incident process may not
+  work for you. The signature goes to the ledger only after the rehearsal succeeds; if it fails, nothing is signed.
   `python3 <plugin>/scripts/pledge.py disallow` takes the rule out again.
-- **Rehearse.** `~/.claude/ai-pledge/register --sha256 <64 hex> --test`, or a POST of the same JSON to
+- **Rehearse.** `~/.claude/ai-pledge/register --sha256 <64 hex> --test` (before signing, add `--name "<name>" --version <v>`), or a POST of the same JSON to
   `https://agents.separatrix.ai/pledge/<version>/incident-registration/test`, is checked exactly like a real
   registration and records nothing.
 - **Upgrade in place.** When a new version comes out, `/ai-pledge:sign` with the updated plugin signs it and

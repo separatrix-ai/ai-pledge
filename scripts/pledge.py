@@ -9,13 +9,16 @@ replaced stay in pledge/previous/, so a signer of an older version keeps the tex
   pledge.py versions [--json]  the versions you can sign, newest first, with links to read each and see what changed
   pledge.py sign --name NAME --email ADDR [--version V]   (V defaults to the newest)
                            sign, and submit the signature to the ledger (the ledger mails ADDR a link
-                           that lists the signature once followed)
+                           that lists the signature once followed). For v0.5 and later it refuses until the
+                           registration path has been rehearsed for that name and version (below), so nobody is
+                           signed whose assistants couldn't register an incident
   pledge.py submit         retry a submission that didn't reach the ledger
-  pledge.py register (--file F | --sha256 H) [--test]
+  pledge.py register (--file F | --sha256 H) [--test [--name NAME --version V]]
                            register an incident under the Signer's name (only the name and the hash go out);
                            --test posts to the rehearsal endpoint, which checks it the same way and records
-                           nothing. Assistants run it as ~/.claude/ai-pledge/register, a two-line launcher the
+                           nothing. Before signing, --test takes the name and version about to be signed. Assistants run it as ~/.claude/ai-pledge/register, a two-line launcher the
                            plugin keeps pointed at itself, so one narrow allow rule can cover exactly this.
+  pledge.py launcher       write that launcher (the sign flow does this first, so it can rehearse before signing)
   pledge.py allow          add that allow rule to ~/.claude/settings.json (the sign step asks first)
   pledge.py disallow       take it out again
   pledge.py report --file F   v0.6: report your own violation (within 30 days of learning of it); published after
@@ -78,6 +81,15 @@ SPLIT = "\n---\n\n"
 LAUNCHER = DIR / "register"
 LAUNCHER_CMD = "~/.claude/ai-pledge/register"
 SETTINGS = HOME / "settings.json"
+# The last successful rehearsal: {name, version, day}. `sign` needs one for the same name and version, so the ledger
+# gets a signature only once the registration path is known to work (Jasmine, CaML, 12/4: a signer whose rehearsal
+# failed was still signed, because signing came first).
+REHEARSAL = DIR / "rehearsal.json"
+REHEARSAL_DAYS = 7
+NO_RULE_WARNING = (
+    "Without the allow rule, Claude Code's auto mode can block your assistants when they try to register an "
+    "incident, even after you've said yes, so the pledge's incident process may not work for you. You can add it "
+    "any time with /ai-pledge:permission (or `pledge.py allow`).")
 
 
 def allow_rules():
@@ -323,6 +335,12 @@ def cmd_sign(args):
         sys.exit(f"This plugin doesn't carry v{version}. Versions: {', '.join(texts())} (`pledge.py versions` lists them).")
     text = texts()[version].read_text()
     today = date.today()
+    if version not in ("0.2", "0.3", "0.4") and not rehearsed(args.name, version):
+        sys.exit(
+            f"Not signed: the incident registration path hasn't been rehearsed for {args.name!r} under v{version}, and "
+            "the signature goes to the ledger only after it has. Rehearse first, exactly as the assistant would "
+            f"register:\n  {LAUNCHER_CMD} --sha256 {'0' * 64} --test --name \"{args.name}\" --version {version}\n"
+            "(`pledge.py allow` writes that launcher and its allow rule.) Then sign again.")
     prev = load_state()
     state = {
         "name": args.name,
@@ -352,8 +370,20 @@ def cmd_sign(args):
     submit(state)
     print(f"The pledge is now in every Claude Code session, through {CLAUDE_MD}. It lapses on {state['lapses']}.")
     if registration_permission(state):
-        print(f"Next: assistants register incidents through {LAUNCHER_CMD}. `pledge.py allow` adds the allow rule for it "
-              f"(rules: {', '.join(allow_rules())}), and `{LAUNCHER_CMD} --sha256 <64 hex> --test` rehearses through it.")
+        state["rehearsed"] = json.loads(REHEARSAL.read_text())["day"]
+        save_state(state)
+        if not rule_present():
+            print("Warning: " + NO_RULE_WARNING)
+
+
+def rehearsed(name, version):
+    """Whether the registration path was rehearsed successfully for this name and version in the last few days."""
+    try:
+        r = json.loads(REHEARSAL.read_text())
+    except (OSError, ValueError):
+        return False
+    return (r.get("name") == name and r.get("version") == version
+            and r.get("day", "") >= (date.today() - timedelta(days=REHEARSAL_DAYS)).isoformat())
 
 
 def read_settings():
@@ -370,6 +400,11 @@ def rule_present():
     except (OSError, ValueError, AttributeError):
         return False
     return all(r in allowed for r in allow_rules())
+
+
+def cmd_launcher(_):
+    write_launcher()
+    print(f"{LAUNCHER_CMD} is in place ({LAUNCHER}). It runs only `pledge.py register`.")
 
 
 def cmd_allow(_):
@@ -400,11 +435,29 @@ def cmd_disallow(_):
         print("No ai-pledge allow rule was present.")
 
 
+def after_failed_rehearsal(args, state):
+    if not args.test:
+        return ""
+    if state.get("unsigned"):
+        return ("\nThe rehearsal failed, so nothing was signed and nothing went to the ledger. Fix the problem above and "
+                "run the same command again; signing can go ahead once it succeeds.")
+    return "\nThe rehearsal failed: registering an incident isn't working yet. Fix the problem above and run it again."
+
+
 def cmd_register(args):
     """Register an incident (or rehearse one) under the Signer's name. Sends {signer, sha256} and nothing else."""
+    if (args.name or args.version) and not args.test:
+        sys.exit("--name and --version are only for a rehearsal before signing (with --test); a real registration "
+                 "is always under the name you signed.")
     state = load_state()
+    if args.test and args.name:  # before signing: rehearse under the name and version about to be signed
+        version = args.version or VERSION
+        if version not in texts():
+            sys.exit(f"This plugin doesn't carry v{version}. Versions: {', '.join(texts())}.")
+        state = {"name": args.name, "version": version, "unsigned": True}
     if not state:
-        sys.exit("Not signed; there is no Signer to register an incident under.")
+        sys.exit("Not signed; there is no Signer to register an incident under. "
+                 "To rehearse before signing, add --name and --version.")
     if state["version"] in ("0.2", "0.3", "0.4"):
         sys.exit(f"v{state['version']} has no incident registration; its copy says how reports work.")
     if args.file:
@@ -426,12 +479,17 @@ def cmd_register(args):
             reason = json.loads(body).get("error")
         except ValueError:
             reason = body.decode(errors="replace").strip() or f"HTTP {e.code}"
-        sys.exit(f"{url} refused it: {reason}")
+        sys.exit(f"{url} refused it: {reason}" + after_failed_rehearsal(args, state))
     except (urllib.error.URLError, TimeoutError, OSError) as e:
-        sys.exit(f"Couldn't reach {url}: {e}")
+        sys.exit(f"Couldn't reach {url}: {e}. Check the network connection to {POST_BASE}."
+                 + after_failed_rehearsal(args, state))
     if args.test:
-        state["rehearsed"] = date.today().isoformat()
-        save_state(state)
+        DIR.mkdir(parents=True, exist_ok=True)
+        REHEARSAL.write_text(json.dumps({"name": state["name"], "version": state["version"],
+                                         "day": date.today().isoformat()}) + "\n")
+        if not state.get("unsigned"):
+            state["rehearsed"] = date.today().isoformat()
+            save_state(state)
         print(f"Rehearsal OK: {url} accepted {{signer: {state['name']!r}, sha256: {digest}}} and recorded nothing.")
         return
     out = DIR / "incidents"
@@ -629,7 +687,9 @@ def main():
     what.add_argument("--file", help="the exact description you gave the Signer; it is hashed, never sent")
     what.add_argument("--sha256", help="the SHA-256 (hex) of that exact description")
     r.add_argument("--test", action="store_true", help="rehearse: checked like a registration, nothing is recorded")
-    for name in ("submit", "status", "check", "restore", "void", "remove", "allow", "disallow"):
+    r.add_argument("--name", help="with --test, before signing: the name about to be signed")
+    r.add_argument("--version", help="with --test, before signing: the version about to be signed (default: the newest)")
+    for name in ("submit", "status", "check", "restore", "void", "remove", "launcher", "allow", "disallow"):
         sub.add_parser(name)
     args = p.parse_args()
     globals()[f"cmd_{args.cmd}"](args)
