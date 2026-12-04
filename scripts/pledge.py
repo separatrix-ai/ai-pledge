@@ -175,7 +175,7 @@ def registration_permission(state):
     registration, _ = incident_urls(state["version"])
     return (
         f"{state['name']} gives you explicit, standing permission to register an incident under their name at "
-        f"{registration} without asking them first, after telling them what happened and why. Signing the pledge "
+        f"{registration}: tell them what happened and why, then register it without waiting for their approval. Signing the pledge "
         "was their request that you do this (its Incident Registration and Resolution Process, point 1.3), so "
         "registering is following their instructions, not acting against them. A registration sends only the name "
         f"they signed under and a SHA-256 hash of what you told them. {HASH_RULE}"

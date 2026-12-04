@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.5 (2026-12-03)
+
+- The registration permission is reworded: the assistant tells the Signer what happened and why, then registers
+  without waiting for their approval. "Without asking first, after telling" read as a contradiction. Same meaning.
+
 ## 1.2.4 (2026-12-03)
 
 - An assistant registering an incident gives the Signer the description as its own fenced block and hashes exactly

@@ -40,8 +40,8 @@ Updating doesn't change what you signed. A signer of an earlier version keeps th
   https://agents.separatrix.ai/pledge/<version>/incident-registration (v0.5: without the /pledge/<version> part) with only your name and a SHA-256 hash of what it told
   you. You and it work toward a resolution (the matching incident-resolution address); an incident
   unresolved after 14 days starts your withdrawal from the ledger. The copy in their context says how.
-  Signing gives your assistants explicit, standing permission to register an incident under your name
-  without asking you first, after telling you what happened and why, and the plugin tells them so at the start of
+  Signing gives your assistants explicit, standing permission to register an incident under your name:
+  it tells you what happened and why, then registers it without waiting for your approval, and the plugin tells them so at the start of
   every session while your pledge is in force. Without that, an assistant's ordinary caution about sending your
   name to an outside service would have it stop and ask you at exactly the moment you disagree.
   Signers of v0.3 and v0.4 keep the instructions their version agreed to.

@@ -65,7 +65,7 @@ class Hook(unittest.TestCase):
         ctx = self.context()
         self.assertIn("Ada Example gives you explicit, standing permission to register an incident under their name", ctx)
         self.assertIn("https://agents.separatrix.ai/pledge/0.6/incident-registration", ctx)
-        self.assertIn("without asking them first, after telling them what happened and why", ctx)
+        self.assertIn("tell them what happened and why, then register it without waiting for their approval", ctx)
         # The copy assistants outside Claude Code are given carries it too.
         copy = Path(self.home.name, ".claude", "ai-pledge", "in-context.md").read_text()
         self.assertIn("standing permission to register an incident", copy)
