@@ -183,7 +183,30 @@ class Hook(unittest.TestCase):
         launcher = Path(self.home.name, ".claude", "ai-pledge", "register")
         launcher.write_text("#!/bin/sh\nexec python3 /old/plugin/scripts/pledge.py register \"$@\"\n")
         self.context()
-        self.assertIn(str(SCRIPT), launcher.read_text())
+        self.assertIn(f'P="{SCRIPT.parent.parent}"', launcher.read_text())
+
+    def test_launcher_runs_the_newly_installed_plugin_without_a_restart(self):
+        # An update installs the plugin at a new path; the launcher written by the old one should run the new one at once.
+        self.sign("0.6")
+        newer = Path(self.home.name, "plugins-cache", "ai-pledge", "9.9.9")
+        (newer / "scripts").mkdir(parents=True)
+        (newer / "scripts" / "pledge.py").write_text("import sys\nprint('newer plugin', sys.argv[1:])\n")
+        plugins = Path(self.home.name, ".claude", "plugins")
+        plugins.mkdir(parents=True, exist_ok=True)
+        (plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {
+            "ai-pledge@separatrix": [{"scope": "user", "installPath": str(newer), "version": "9.9.9"}]}}))
+        out = self.launcher("--sha256", "a" * 64, "--test").stdout
+        self.assertIn("newer plugin ['register', '--sha256'", out)
+
+    def test_launcher_falls_back_to_the_path_it_was_written_with(self):
+        self.sign("0.6")
+        plugins = Path(self.home.name, ".claude", "plugins")
+        plugins.mkdir(parents=True, exist_ok=True)
+        (plugins / "installed_plugins.json").write_text(json.dumps({"version": 2, "plugins": {
+            "ai-pledge@separatrix": [{"scope": "user", "installPath": "/nowhere/ai-pledge"}]}}))
+        self.server.incidents.clear()
+        self.launcher("--sha256", "A" * 64, "--test")
+        self.assertEqual(len(self.server.incidents), 1)
 
     def test_allow_adds_exactly_the_rule_and_disallow_takes_it_out(self):
         settings = Path(self.home.name, ".claude", "settings.json")

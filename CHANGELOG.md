@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.2.9 (2026-12-05)
+
+- The registration launcher (`~/.claude/ai-pledge/register`) finds the installed plugin each time it runs, from
+  Claude Code's record of installs, so an update takes effect at once. Before, it ran the version that wrote it
+  until the next session start or `pledge.py launcher`; after updating to 1.2.8 without a restart, `--drill` failed.
+  The allow rule is unchanged, since the launcher's path is the same. The launcher written by 1.2.8 or earlier is
+  replaced at the next session start, or now with `pledge.py launcher`. Found by Jasmine at Compassion ML.
+
 ## 1.2.8 (2026-12-05)
 
 - `/ai-pledge:resolve` (`pledge.py resolve <inc_id>`) resolves a registration with the resolve token from its saved

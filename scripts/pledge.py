@@ -282,12 +282,29 @@ def preamble(state):
     return "\n".join(lines)
 
 
+# The launcher finds the installed plugin each time it runs, from Claude Code's own record of installs, so an update
+# takes effect at once rather than at the next session start (Jasmine at Compassion ML, 12/5: after updating to 1.2.8
+# without a restart, the launcher still ran 1.2.7). The path it was written with is the fallback.
+LAUNCHER_FIND = """import json, os
+try:
+    d = json.load(open(os.path.expanduser("~/.claude/plugins/installed_plugins.json"))).get("plugins", {})
+except Exception:
+    d = {}
+ps = [e.get("installPath") for k, v in d.items() if k.startswith("ai-pledge@") for e in (v if isinstance(v, list) else [v])
+      if isinstance(e, dict)]
+ps = [p for p in ps if p and os.path.isfile(os.path.join(p, "scripts", "pledge.py"))]
+print(max(ps, key=lambda p: os.path.getmtime(os.path.join(p, "scripts", "pledge.py"))) if ps else "")
+"""
+
+
 def launcher_text():
     return ("#!/bin/sh\n"
             "# Registers a pledge incident under the Signer's name, or with --test rehearses one (nothing recorded).\n"
-            "# Written by the ai-pledge plugin, which rewrites it when the plugin moves. Only `pledge.py register` runs\n"
-            "# here, so an allow rule for this file allows that and nothing else. Remove the rule: pledge.py disallow.\n"
-            f"exec python3 \"{PLUGIN / 'scripts' / 'pledge.py'}\" register \"$@\"\n")
+            "# Written by the ai-pledge plugin. It runs the installed plugin's `pledge.py register` and nothing else, so\n"
+            "# an allow rule for this file allows that and nothing else. Remove the rule: pledge.py disallow.\n"
+            f"P=$(python3 -c '{LAUNCHER_FIND}' 2>/dev/null)\n"
+            f"[ -n \"$P\" ] || P=\"{PLUGIN}\"\n"
+            "exec python3 \"$P/scripts/pledge.py\" register \"$@\"\n")
 
 
 def write_launcher():
