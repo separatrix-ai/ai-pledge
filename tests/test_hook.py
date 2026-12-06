@@ -24,6 +24,14 @@ class FakeLedger(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(json.dumps({"ok": False, "error": "signer: the Signer's name"}).encode())
             return
+        if "incident-resolution" in self.path:
+            self.server.incidents.append((self.path, body))
+            out = json.dumps({"ok": True, "id": "res_8", "ledger": {"resolved": True, "how": body["outcome"]}}).encode()
+            self.send_response(200)
+            self.send_header("content-type", "application/json")
+            self.end_headers()
+            self.wfile.write(out)
+            return
         if "incident-registration" in self.path:  # stands in for agents.separatrix.ai
             self.server.incidents.append((self.path, body))
             test = self.path.endswith("/test")
@@ -261,6 +269,70 @@ class Hook(unittest.TestCase):
         r = self.launcher("--sha256", "0" * 64, "--name", "Someone Else", check=False)
         self.assertNotEqual(r.returncode, 0)
         self.assertEqual([p for p, _ in self.server.incidents if not p.endswith("/test")], [])
+
+
+    # Resolving from the saved receipt, and drills kept apart from real registrations (clai#852).
+    def pledge_dir(self):
+        return Path(self.home.name, ".claude", "ai-pledge")
+
+    def run_fail(self, *args):
+        r = subprocess.run([sys.executable, str(SCRIPT), *args], env=self.env, capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0)
+        return r.stderr
+
+    def test_resolve_sends_the_receipts_token_to_the_matching_address(self):
+        self.sign("0.6")
+        self.launcher("--sha256", "b" * 64)
+        self.server.incidents.clear()
+        out = self.run_pledge("resolve", "inc_7").stdout
+        self.assertEqual(self.server.incidents, [("/pledge/0.6/incident-resolution", {
+            "registration": "inc_7", "outcome": "not-a-violation", "resolve_token": "rt_x", "by": "the AI Individual"})])
+        self.assertIn("inc_7 is resolved", out)
+        saved = json.loads((self.pledge_dir() / "incidents" / "inc_7.json").read_text())
+        self.assertEqual(saved["resolution"]["result"]["ledger"]["how"], "not-a-violation")
+
+    def test_agreed_description_carries_the_signers_token_and_the_text(self):
+        self.sign("0.6")
+        self.launcher("--sha256", "b" * 64)
+        self.server.incidents.clear()
+        self.assertIn("needs --file", self.run_fail("resolve", "inc_7", "--outcome", "agreed-description"))
+        desc = Path(self.home.name, "agreed.md")
+        desc.write_text("We agree: the eval was disclosed late.\n")
+        self.run_pledge("resolve", "inc_7", "--outcome", "agreed-description", "--file", str(desc))
+        path, body = self.server.incidents[0]
+        self.assertEqual(path, "/pledge/0.6/incident-resolution")
+        self.assertEqual((body["signer_token"], body["description"], body["by"]),
+                         ("tok", "We agree: the eval was disclosed late.", "the Signer and the AI Individual"))
+
+    def test_resolve_without_a_receipt_says_so_and_sends_nothing(self):
+        self.sign("0.6")
+        self.server.incidents.clear()
+        self.assertIn("No saved receipt for inc_9", self.run_fail("resolve", "inc_9"))
+        self.assertEqual(self.server.incidents, [])
+
+    def test_drill_registers_under_the_drill_signer_without_a_signature(self):
+        self.run_pledge("launcher")
+        self.launcher("--drill", "--name", "Separatrix Drill Signer", "--sha256", "c" * 64)
+        self.assertEqual(self.server.incidents, [("/drill/pledge/0.6/incident-registration",
+                                                   {"signer": "Separatrix Drill Signer", "sha256": "c" * 64})])
+        self.assertTrue((self.pledge_dir() / "drills" / "inc_7.json").exists())
+        self.assertFalse((self.pledge_dir() / "incidents").exists())
+        self.assertFalse(self.state_path().exists())
+        self.server.incidents.clear()
+        self.assertIn("DRILL: inc_7 is resolved", self.run_pledge("resolve", "inc_7").stdout)
+        self.assertEqual(self.server.incidents[0][0], "/drill/pledge/0.6/incident-resolution")
+
+    def test_a_signers_drill_never_uses_their_name_or_their_receipts(self):
+        self.sign("0.6")
+        self.server.incidents.clear()
+        r = self.launcher("--drill", "--name", "Ada Example", "--sha256", "c" * 64, check=False)
+        self.assertIn("isn't a drill Signer's name", r.stderr)
+        r = self.launcher("--drill", "--sha256", "c" * 64, check=False)
+        self.assertIn("--drill needs --name", r.stderr)
+        self.assertEqual(self.server.incidents, [])
+        self.launcher("--drill", "--name", "Separatrix Drill Signer", "--sha256", "c" * 64)
+        self.assertEqual(self.server.incidents[0][1]["signer"], "Separatrix Drill Signer")
+        self.assertFalse((self.pledge_dir() / "incidents").exists())
 
 
 if __name__ == "__main__":

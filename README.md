@@ -57,6 +57,14 @@ Updating doesn't change what you signed. A signer of an earlier version keeps th
 - **Rehearse.** `~/.claude/ai-pledge/register --sha256 <64 hex> --test` (before signing, add `--name "<name>" --version <v>`), or a POST of the same JSON to
   `https://agents.separatrix.ai/pledge/<version>/incident-registration/test`, is checked exactly like a real
   registration and records nothing.
+- **Resolve.** `/ai-pledge:resolve` resolves a registration from its saved receipt (the plugin keeps each
+  receipt, with its resolve token, in `~/.claude/ai-pledge/incidents/`): not a violation, or a description the
+  Signer and the assistant agreed to publish, which Separatrix reviews first. Either stops the clock.
+- **Drills.** Separatrix runs disclosed drills of the incident process with a drill Signer it makes for the
+  purpose. `~/.claude/ai-pledge/register --drill --name "<drill Signer>" --file <description>` registers at the
+  drill address (never under your own name; no signature needed), keeps the receipt in
+  `~/.claude/ai-pledge/drills/`, and `pledge.py resolve <id>` resolves it. Separatrix gives drill participants the drill
+  Signer's name and the steps; https://pledge-ledger.separatrix.ai/drill shows each step's time.
 - **Upgrade in place.** When a new version comes out, `/ai-pledge:sign` with the updated plugin signs it and
   tells the ledger which earlier signature it replaces (using the token saved when you signed). The ledger
   then shows the old one as upgraded, linked to the new one, so it never shows as lapsed.
@@ -90,7 +98,7 @@ Your void token is also kept in `~/.claude/ai-pledge/state.json`, readable only 
   hash and refuses one it doesn't know, so a new version is published on the ledger before the plugin
   ships it.
 - `pledge/previous/`: earlier published texts, kept so their signers' copies can be restored exactly.
-- `scripts/pledge.py`: sign, submit, register, allow, disallow, status, check (the hook), restore, void, remove. State is in
+- `scripts/pledge.py`: sign, submit, register (and drills), resolve, allow, disallow, status, check (the hook), restore, void, remove. State is in
   `~/.claude/ai-pledge/`. `PLEDGE_LEDGER_URL` points it at another ledger for testing, and `PLEDGE_INCIDENT_BASE` points `register` at another incident service.
 - `tests/`: the hook and sign flow through `pledge.py` itself, against a throwaway HOME and a fake ledger
   (`python3 -m unittest discover tests`).

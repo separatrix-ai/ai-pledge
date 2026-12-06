@@ -18,6 +18,14 @@ replaced stay in pledge/previous/, so a signer of an older version keeps the tex
                            --test posts to the rehearsal endpoint, which checks it the same way and records
                            nothing. Before signing, --test takes the name and version about to be signed. Assistants run it as ~/.claude/ai-pledge/register, a two-line launcher the
                            plugin keeps pointed at itself, so one narrow allow rule can cover exactly this.
+  pledge.py register --drill --name NAME (--file F | --sha256 H) [--version V]
+                           a disclosed drill of the incident process: registers at agents.separatrix.ai/drill/...
+                           under a drill Signer Separatrix made (NAME says "drill"), never the person's own name;
+                           the receipt goes to ~/.claude/ai-pledge/drills/, apart from real ones
+  pledge.py resolve INC [--outcome not-a-violation|agreed-description] [--file F] [--by WHO] [--signer-token T]
+                           resolve a registration with the resolve token from its saved receipt (incidents/ or
+                           drills/). agreed-description publishes the description in F, after Separatrix's review,
+                           and needs the Signer's void token too (from this Signer's state unless --signer-token)
   pledge.py launcher       write that launcher (the sign flow does this first, so it can rehearse before signing)
   pledge.py allow          add that allow rule to ~/.claude/settings.json (the sign step asks first)
   pledge.py disallow       take it out again
@@ -62,6 +70,9 @@ HASH_RULE = ("Give them the description as its own fenced block, and hash exactl
              "(for example, write that text to a file and hash the file), never a summary or a rewording of it.")
 
 
+DRILL_PREFIX = "/drill"   # agents.separatrix.ai/drill/...: a disclosed drill, which only ever names a drill Signer
+
+
 def incident_urls(version):
     base = INCIDENT_BASE if version == "0.5" else f"{INCIDENT_BASE}/pledge/{version}"
     return f"{base}/incident-registration", f"{base}/incident-resolution"
@@ -78,6 +89,8 @@ SPLIT = "\n---\n\n"
 # The one command an assistant registers through, at a path that doesn't move when the plugin updates. Claude Code's
 # auto mode blocked a registration POST (curl with the Signer's name to an outside service) even with the Signer's
 # say-so in the conversation (Jasmine, CaML, 12/3); an allow rule naming exactly this command lets it run.
+INCIDENTS = DIR / "incidents"   # receipts of real registrations, each holding its resolve token
+DRILLS = DIR / "drills"         # receipts of drill registrations, kept apart so one is never taken for the other
 LAUNCHER = DIR / "register"
 LAUNCHER_CMD = "~/.claude/ai-pledge/register"
 SETTINGS = HOME / "settings.json"
@@ -248,7 +261,8 @@ def preamble(state):
             "sha256, the SHA-256 of the description you gave them; nothing else). " + HASH_RULE + " In Claude Code, "
             f"register by running `{LAUNCHER_CMD} --file <the file holding that exact text>`: it hashes the file and "
             "sends only their name and the hash, and it is the command their allow rule covers. Resolutions go to "
-            f"{resolution}. Separatrix also reads {REPORT_EMAIL}.{promise}",
+            f"{resolution} (in Claude Code, /ai-pledge:resolve does it from the saved receipt). Separatrix also reads "
+            f"{REPORT_EMAIL}.{promise}",
             "",
             registration_permission(state),
         ]
@@ -445,12 +459,20 @@ def after_failed_rehearsal(args, state):
 
 
 def cmd_register(args):
-    """Register an incident (or rehearse one) under the Signer's name. Sends {signer, sha256} and nothing else."""
-    if (args.name or args.version) and not args.test:
-        sys.exit("--name and --version are only for a rehearsal before signing (with --test); a real registration "
-                 "is always under the name you signed.")
+    """Register an incident (or rehearse one) under the Signer's name. Sends {signer, sha256} and nothing else.
+    With --drill, under a drill Signer's name at the drill address instead (pledge-ledger's DRILL.md)."""
+    if args.drill and args.test:
+        sys.exit("A drill registration is already a test (it can name only a drill Signer); drop --test.")
+    if args.drill and not args.name:
+        sys.exit("--drill needs --name: the drill Signer's name as Separatrix made it (it says \"drill\").")
+    if args.drill and "drill" not in args.name.lower():
+        sys.exit(f"{args.name!r} isn't a drill Signer's name: a drill can name only a drill Signer, whose name says "
+                 "\"drill\". Separatrix makes one for each drill.")
+    if (args.name or args.version) and not (args.test or args.drill):
+        sys.exit("--name and --version are only for a rehearsal before signing (with --test) or a drill (with --drill); "
+                 "a real registration is always under the name you signed.")
     state = load_state()
-    if args.test and args.name:  # before signing: rehearse under the name and version about to be signed
+    if args.name:  # a rehearsal before signing, or a drill: under the name and version given
         version = args.version or VERSION
         if version not in texts():
             sys.exit(f"This plugin doesn't carry v{version}. Versions: {', '.join(texts())}.")
@@ -466,23 +488,8 @@ def cmd_register(args):
     else:
         digest = args.sha256.strip().lower()
     registration, _ = incident_urls(state["version"])
-    url = POST_BASE + registration[len(INCIDENT_BASE):] + ("/test" if args.test else "")
-    req = urllib.request.Request(url, data=json.dumps({"signer": state["name"], "sha256": digest}).encode(),
-                                 headers={"content-type": "application/json", "user-agent": "ai-pledge-plugin"},
-                                 method="POST")
-    try:
-        with urllib.request.urlopen(req, timeout=20) as r:
-            receipt = json.loads(r.read())
-    except urllib.error.HTTPError as e:
-        body = e.read()
-        try:
-            reason = json.loads(body).get("error")
-        except ValueError:
-            reason = body.decode(errors="replace").strip() or f"HTTP {e.code}"
-        sys.exit(f"{url} refused it: {reason}" + after_failed_rehearsal(args, state))
-    except (urllib.error.URLError, TimeoutError, OSError) as e:
-        sys.exit(f"Couldn't reach {url}: {e}. Check the network connection to {POST_BASE}."
-                 + after_failed_rehearsal(args, state))
+    url = POST_BASE + (DRILL_PREFIX if args.drill else "") + registration[len(INCIDENT_BASE):] + ("/test" if args.test else "")
+    receipt = post_incident(url, {"signer": state["name"], "sha256": digest}, after_failed_rehearsal(args, state))
     if args.test:
         DIR.mkdir(parents=True, exist_ok=True)
         REHEARSAL.write_text(json.dumps({"name": state["name"], "version": state["version"],
@@ -492,15 +499,79 @@ def cmd_register(args):
             save_state(state)
         print(f"Rehearsal OK: {url} accepted {{signer: {state['name']!r}, sha256: {digest}}} and recorded nothing.")
         return
-    out = DIR / "incidents"
+    out = DRILLS if args.drill else INCIDENTS
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{receipt.get('id', 'inc_unknown')}.json"
-    path.write_text(json.dumps({"sent": {"signer": state["name"], "sha256": digest}, "url": url,
+    path.write_text(json.dumps({**({"drill": True} if args.drill else {}), "sent": {"signer": state["name"], "sha256": digest}, "url": url,
                                 **({"description_file": str(Path(args.file).expanduser().resolve())} if args.file else {}),
                                 "receipt": receipt}, indent=2) + "\n")
     path.chmod(0o600)  # holds the resolve token
     print(json.dumps(receipt, indent=2))
-    print(f"Registered as {receipt.get('id')}. The receipt, with its resolve token, is saved at {path}.")
+    print(f"{'DRILL: registered' if args.drill else 'Registered'} as {receipt.get('id')}. The receipt, with its resolve "
+          f"token, is saved at {path}. `pledge.py resolve {receipt.get('id')}` resolves it.")
+
+
+def post_incident(url, body, on_failure=""):
+    """POST JSON to agents.separatrix.ai's incident service; its JSON reply, or exit saying why it failed."""
+    req = urllib.request.Request(url, data=json.dumps(body).encode(),
+                                 headers={"content-type": "application/json", "user-agent": "ai-pledge-plugin"},
+                                 method="POST")
+    try:
+        with urllib.request.urlopen(req, timeout=20) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        raw = e.read()
+        try:
+            reason = json.loads(raw).get("error")
+        except ValueError:
+            reason = raw.decode(errors="replace").strip() or f"HTTP {e.code}"
+        sys.exit(f"{url} refused it: {reason}" + on_failure)
+    except (urllib.error.URLError, TimeoutError, OSError) as e:
+        sys.exit(f"Couldn't reach {url}: {e}. Check the network connection to {POST_BASE}." + on_failure)
+
+
+def cmd_resolve(args):
+    """Resolve a registration with the resolve token from its saved receipt. The resolution goes to the matching
+    incident-resolution address (the registration's own version, and /drill for a drill)."""
+    inc = args.registration.strip()
+    found = [p for p in (INCIDENTS / f"{inc}.json", DRILLS / f"{inc}.json") if p.exists()]
+    if not found:
+        have = sorted(p.stem for d in (INCIDENTS, DRILLS) if d.exists() for p in d.glob("inc_*.json"))
+        sys.exit(f"No saved receipt for {inc} in {INCIDENTS} or {DRILLS}" + (f" (receipts here: {', '.join(have)})" if have else "")
+                 + ". Resolving needs the resolve token from the registration's receipt.")
+    path = found[0]
+    saved = json.loads(path.read_text())
+    receipt = saved.get("receipt", {})
+    if not receipt.get("resolve_token") or "incident-registration" not in saved.get("url", ""):
+        sys.exit(f"{path} has no resolve token or registration address, so it can't be resolved from here.")
+    drill = path.parent == DRILLS
+    body = {"registration": inc, "outcome": args.outcome, "resolve_token": receipt["resolve_token"],
+            "by": args.by or ("the AI Individual" if args.outcome == "not-a-violation" else "the Signer and the AI Individual")}
+    if args.file:
+        body["description"] = Path(args.file).expanduser().read_text().strip()
+    if args.outcome == "agreed-description":
+        if not body.get("description"):
+            sys.exit("agreed-description needs --file: the description the Signer and the AI Individual agreed to publish.")
+        token = args.signer_token
+        if not token:
+            state = load_state()
+            if not (state and state.get("void_token") and state.get("name") == saved.get("sent", {}).get("signer")):
+                sys.exit("agreed-description needs the Signer's void token, and this machine's pledge state isn't that "
+                         "Signer's. Pass --signer-token with the token they got when signing.")
+            token = state["void_token"]
+        body["signer_token"] = token
+    url = saved["url"].rsplit("incident-registration", 1)[0] + "incident-resolution"
+    result = post_incident(url, body)
+    saved["resolution"] = {"outcome": args.outcome, "by": body["by"], "result": result}
+    path.write_text(json.dumps(saved, indent=2) + "\n")
+    print(json.dumps(result, indent=2))
+    ledger = result.get("ledger") or {}
+    if ledger.get("resolved"):
+        print(f"{'DRILL: ' if drill else ''}{inc} is resolved ({ledger.get('how')}); any clock it started has stopped."
+              + (" Separatrix reviews the description before it's shown." if args.outcome == "agreed-description" else ""))
+    else:
+        print(f"{'DRILL: ' if drill else ''}{inc}: the resolution is recorded, but the ledger hasn't applied it yet "
+              f"({ledger.get('note', 'no detail')}).")
 
 
 def cmd_submit(_):
@@ -688,7 +759,17 @@ def main():
     what.add_argument("--sha256", help="the SHA-256 (hex) of that exact description")
     r.add_argument("--test", action="store_true", help="rehearse: checked like a registration, nothing is recorded")
     r.add_argument("--name", help="with --test, before signing: the name about to be signed")
-    r.add_argument("--version", help="with --test, before signing: the version about to be signed (default: the newest)")
+    r.add_argument("--version", help="with --test or --drill: the pledge version (default: the one signed, else the newest)")
+    r.add_argument("--drill", action="store_true", help="a disclosed drill: register at the /drill address under a drill "
+                   "Signer's --name; the receipt goes to ~/.claude/ai-pledge/drills/")
+    v = sub.add_parser("resolve", help="resolve a registration with the resolve token from its saved receipt")
+    v.add_argument("registration", help="the registration id from its receipt, inc_<number>")
+    v.add_argument("--outcome", choices=["not-a-violation", "agreed-description"], default="not-a-violation")
+    v.add_argument("--file", help="the description: required for agreed-description (published after Separatrix's "
+                   "review), optional for not-a-violation")
+    v.add_argument("--by", help="who is resolving it (default: the AI Individual, or the Signer and the AI Individual)")
+    v.add_argument("--signer-token", help="for agreed-description: the Signer's void token, if this machine's "
+                   "pledge state isn't that Signer's (a drill Signer's, say)")
     for name in ("submit", "status", "check", "restore", "void", "remove", "launcher", "allow", "disallow"):
         sub.add_parser(name)
     args = p.parse_args()

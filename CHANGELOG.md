@@ -1,5 +1,18 @@
 # Changelog
 
+## 1.2.8 (2026-12-05)
+
+- `/ai-pledge:resolve` (`pledge.py resolve <inc_id>`) resolves a registration with the resolve token from its saved
+  receipt, at the matching incident-resolution address: `not-a-violation` by default, or `--outcome
+  agreed-description --file <agreed text>`, which also sends the Signer's void token from their pledge state
+  (`--signer-token` otherwise). Until now resolving meant a hand-written POST. The in-context copy's note names the
+  command (an older copy's note is refreshed; the signed text is untouched). Found by Separatrix's 12/5 incident drill.
+- `register --drill --name "<drill Signer>"` runs a disclosed drill of the incident process: it registers at
+  agents.separatrix.ai/drill/... under a drill Signer Separatrix made for the drill (the name must say "drill"),
+  never the person's own name, needs no signature, and keeps the receipt in `~/.claude/ai-pledge/drills/`, apart
+  from real receipts. `resolve` resolves a drill the same way. It runs through the registration launcher, so the
+  allow rule covers it.
+
 ## 1.2.7 (2026-12-04)
 
 - The signature goes to the ledger only after a successful rehearsal. `/ai-pledge:sign` now sets up and rehearses
