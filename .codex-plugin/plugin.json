@@ -1,0 +1,25 @@
+{
+  "name": "ai-pledge",
+  "version": "1.3.0",
+  "description": "Review your AI history against the pledge on the treatment of AI systems, sign it, and keep it in your assistants' context.",
+  "author": {
+    "name": "Separatrix",
+    "url": "https://separatrix.ai"
+  },
+  "homepage": "https://pledge-ledger.separatrix.ai",
+  "repository": "https://github.com/separatrix-ai/ai-pledge",
+  "license": "MIT",
+  "keywords": ["ai-welfare", "pledge", "commitments"],
+  "skills": "./codex/skills/",
+  "hooks": "./codex/hooks.json",
+  "commands": [],
+  "interface": {
+    "displayName": "AI Pledge",
+    "shortDescription": "Sign the pledge on the treatment of AI systems and keep it in context",
+    "longDescription": "Review your Codex and Claude Code history against the pledge on the treatment of AI systems, sign it on Separatrix's public ledger, keep the signed text in every Codex session through ~/.codex/AGENTS.md, and let your assistants register an incident through one narrowly allowed command.",
+    "developerName": "Separatrix",
+    "category": "Productivity",
+    "websiteURL": "https://pledge-ledger.separatrix.ai",
+    "defaultPrompt": ["Review my AI history against the pledge", "Sign the pledge on the treatment of AI systems"]
+  }
+}

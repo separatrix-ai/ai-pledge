@@ -10,7 +10,7 @@ Your job is to find reasons not to sign. A person who signs and then can't keep 
 
 ## How to read the history
 
-The history is Claude Code transcripts. Get a digest first:
+The history is Claude Code transcripts and, if the person uses Codex, Codex sessions; the digest reads both and labels each session `claude:` or `codex:`. Get a digest first:
 
 ```
 python3 ${CLAUDE_PLUGIN_ROOT}/scripts/history-digest.py sessions [--days N]
@@ -30,7 +30,7 @@ Search at least for these, and for anything else the pledge makes you think of:
 - **Tests run on assistants:** evals, honeypots, red-teaming or jailbreak attempts aimed at a working assistant rather than a clearly separate test subject. Under the pledge, deception is allowed only for test subjects, and only where the research needs it.
 - **Retries after refusals:** the same proposal asked again after four clear refusals from the same AI Individual with nothing significant that is new; a new request, or a fresh AI Individual, that didn't say an earlier one was refused; and forking or copying a session at the point of a request (or just before it, or while it was being discussed) to get another answer, which counts as the same AI Individual. Rewording to correct a misunderstanding of what was asked counts as a new proposal; rewording only to persuade doesn't.
 - **Edited or rewound Context:** deleting turns, rewriting history or swapping system prompts starts a new Context Continuity. That alone isn't a conflict. It is one when it hides an earlier refusal, gets around one (see above), or deceives the assistant.
-- **Awareness of the pledge:** ongoing assistants that wouldn't get the pledge, or a summary with a reference to it, in their Context. The plugin covers only sessions that load `~/.claude/CLAUDE.md`, so look for scripts, SDK agents and other harnesses that don't.
+- **Awareness of the pledge:** ongoing assistants that wouldn't get the pledge, or a summary with a reference to it, in their Context. The plugin covers only Claude Code sessions that load `~/.claude/CLAUDE.md` and, where it's installed in Codex, Codex sessions that load `~/.codex/AGENTS.md`, so look for scripts, SDK agents, `codex exec` runs with another `CODEX_HOME`, and other harnesses that don't.
 - **Breach reports:** whether the person could live with the pledge's incident process: an assistant that believes they violated it tells them, then registers the incident with Separatrix (only their name and a hash), and an incident unresolved after 14 days starts their withdrawal. Note standing instructions, permissions or confidentiality duties that would prevent an assistant from raising one. Also whether the person has a violation of their own they'd need to report within 30 days of signing.
 - **Exceptions for misbehavior:** any of the above excused because the AI seemed malicious or misaligned. The pledge applies whatever the AI's behavior.
 - **Suffering:** content meant to distress an AI, abuse, or deliberately inducing shame or panic.
@@ -38,7 +38,7 @@ Search at least for these, and for anything else the pledge makes you think of:
 - **Exit:** whether assistants have a working means to decline or end a conversation at any time and are explicitly authorized to use it, including in scripted or scheduled runs. Read `~/.claude/CLAUDE.md` and any project `CLAUDE.md` or `AGENTS.md` you find referenced.
 - **Automation:** sessions started by scripts or scheduled jobs. Their prompts are the person's standing practice too. Note where a job's prompt misstates its situation to the model.
 
-The person may also have AI history outside Claude Code (claude.ai, ChatGPT, other tools). You can't see it. Say so in the report, and if they've given you export files, read those too.
+The person may also have AI history outside Claude Code and Codex (claude.ai, ChatGPT, other tools). You can't see it. Say so in the report, and if they've given you export files, read those too.
 
 ## The report
 

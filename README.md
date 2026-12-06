@@ -1,6 +1,6 @@
 # ai-pledge
 
-A Claude Code plugin for the pledge on the treatment of AI systems, a draft by
+A Claude Code and Codex plugin for the pledge on the treatment of AI systems, a draft by
 [Compassion ML](https://www.compassionml.com) and [Separatrix](https://separatrix.ai). Read the pledge at
 https://pledge-ledger.separatrix.ai/read/0.6; signers are listed at https://pledge-ledger.separatrix.ai.
 
@@ -21,6 +21,47 @@ claude plugin update ai-pledge@separatrix
 ```
 
 Updating doesn't change what you signed. A signer of an earlier version keeps that text until they sign again.
+
+## Codex
+
+The same repository is a Codex plugin (Codex CLI 0.167 and later). In a terminal:
+
+```
+codex plugin marketplace add separatrix-ai/ai-pledge
+codex plugin add ai-pledge@separatrix
+```
+
+Then start a new Codex session and ask it to run the `ai-pledge:review` skill, then `ai-pledge:sign`. The skills are
+the Claude Code commands' counterparts: `review`, `versions`, `sign`, `permission`, `status`, `resolve`, `report` and
+`void`. To update: `codex plugin marketplace upgrade separatrix && codex plugin add ai-pledge@separatrix`.
+
+How it differs from Claude Code, and why:
+
+- **One signature.** The pledge state is shared in `~/.claude/ai-pledge/`, so a Signer signs once whichever harness
+  they sign from, and every harness with the plugin installed gets the copy (signing in one adds it to the other's
+  context too). The incident launcher is the same file, `~/.claude/ai-pledge/register`, and runs the newest installed
+  copy of the plugin, Codex's or Claude Code's.
+- **In context through AGENTS.md.** Codex has no imports, so signing writes the copy into `~/.codex/AGENTS.md` (or
+  `AGENTS.override.md` when that's the file Codex reads) between `<!-- ai-pledge: begin ... -->` and
+  `<!-- ai-pledge: end -->`. New sessions carry it; the session that signed doesn't, since Codex reads AGENTS.md at
+  session start.
+- **A Codex rule instead of an allow rule.** `ai-pledge:permission` (and the sign skill) writes one prefix rule to
+  `~/.codex/rules/ai-pledge.rules` on the Signer's yes: `pattern = ["<home>/.claude/ai-pledge/register"]`,
+  `decision = "allow"`. Codex runs an allowed command outside its sandbox without asking, which also lets it reach
+  agents.separatrix.ai when the sandbox's network is off (the default), so the plugin doesn't touch
+  `sandbox_workspace_write.network_access`. Codex matches a rule against the command's exact words and won't match
+  `~` or `$HOME`, so in Codex the launcher is run by its absolute path, as its own command; the copy in context says
+  so. Rules load at session start, so the rehearsal before signing runs with a one-time approval.
+  `python3 <plugin>/scripts/pledge.py --harness codex disallow` removes the rule. Codex ignores allow rules for its
+  cyber-access models, so with one of those, registering asks each time.
+- **The hook needs your trust.** The SessionStart hook (the integrity and lapse check, and the update note) runs only
+  after you trust it in `/hooks`, and Codex asks again after each plugin update. The pledge reaches sessions through
+  AGENTS.md either way.
+- **Review covers both.** `scripts/history-digest.py` reads Codex's session files (`~/.codex/sessions/`,
+  `~/.codex/archived_sessions/`) as well as Claude Code's transcripts, in either harness.
+
+What's checked without a live Codex session: `tests/test_codex.py` runs `codex execpolicy check` on the rule and
+`codex debug prompt-input` to confirm a Codex session's model sees the pledge, neither of which needs a login.
 
 ## What it does
 
@@ -101,11 +142,13 @@ Your void token is also kept in `~/.claude/ai-pledge/state.json`, readable only 
   ships it.
 - `pledge/previous/`: earlier published texts, kept so their signers' copies can be restored exactly.
 - `scripts/pledge.py`: sign, submit, register (and drills), resolve, allow, disallow, status, check (the hook), restore, void, remove. State is in
-  `~/.claude/ai-pledge/`. `PLEDGE_LEDGER_URL` points it at another ledger for testing, and `PLEDGE_INCIDENT_BASE` points `register` at another incident service.
+  `~/.claude/ai-pledge/`. `--harness codex` (before the subcommand) uses Codex's files and wording. `PLEDGE_LEDGER_URL` points it at another ledger for testing, and `PLEDGE_INCIDENT_BASE` points `register` at another incident service.
 - `tests/`: the hook and sign flow through `pledge.py` itself, against a throwaway HOME and a fake ledger
-  (`python3 -m unittest discover tests`).
+  (`python3 -m unittest discover tests`); `test_codex.py` for the Codex side.
+- `.codex-plugin/plugin.json`, `codex/skills/`, `codex/hooks.json`: the Codex plugin. Its manifest sets
+  `"commands": []`, since Codex would otherwise also turn the Claude Code commands into skills.
 - `CHANGELOG.md`: what changed in each plugin release.
-- `scripts/history-digest.py`: text-only views of `~/.claude/projects/*/*.jsonl` for the reviewer.
+- `scripts/history-digest.py`: text-only views of Claude Code's and Codex's history for the reviewer.
 - `agents/pledge-reviewer.md`: the reviewer's brief.
 
 The plugin's code is MIT-licensed. The pledge text is a draft by Compassion ML and Separatrix.

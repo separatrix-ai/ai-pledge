@@ -53,7 +53,10 @@ class FakeLedger(BaseHTTPRequestHandler):
         pass
 
 
-class Hook(unittest.TestCase):
+class Pledge(unittest.TestCase):
+    """A throwaway HOME (and CODEX_HOME inside it) and a fake ledger, with helpers that run pledge.py as a user would."""
+    harness = []   # extra pledge.py arguments naming the harness; empty for Claude Code
+
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
         self.server = HTTPServer(("127.0.0.1", 0), FakeLedger)
@@ -62,7 +65,8 @@ class Hook(unittest.TestCase):
         self.server.refuse_rehearsal = False
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{self.server.server_port}"
-        self.env = {**os.environ, "HOME": self.home.name, "PLEDGE_LEDGER_URL": base, "PLEDGE_INCIDENT_BASE": base}
+        self.env = {**os.environ, "HOME": self.home.name, "PLEDGE_LEDGER_URL": base, "PLEDGE_INCIDENT_BASE": base,
+                    "CODEX_HOME": str(Path(self.home.name, ".codex"))}
         # The once-a-day plugin update check reads this cache first, so the tests never reach GitHub.
         d = Path(self.home.name, ".claude", "ai-pledge")
         d.mkdir(parents=True)
@@ -73,8 +77,9 @@ class Hook(unittest.TestCase):
         self.server.server_close()
         self.home.cleanup()
 
-    def run_pledge(self, *args):
-        return subprocess.run([sys.executable, str(SCRIPT), *args], env=self.env, capture_output=True, text=True, check=True)
+    def run_pledge(self, *args, check=True):
+        return subprocess.run([sys.executable, str(SCRIPT), *self.harness, *args], env=self.env, capture_output=True,
+                              text=True, check=check)
 
     def sign(self, version):
         self.server.version = version
@@ -93,6 +98,13 @@ class Hook(unittest.TestCase):
     def state_path(self):
         return Path(self.home.name, ".claude", "ai-pledge", "state.json")
 
+    # Registration goes through one launcher at a fixed path, which one allow rule covers.
+    def launcher(self, *args, check=True):
+        return subprocess.run([str(Path(self.home.name, ".claude", "ai-pledge", "register")), *args], env=self.env,
+                              capture_output=True, text=True, check=check)
+
+
+class Hook(Pledge):
     def test_intact_pledge_gives_standing_permission_to_register(self):
         self.sign("0.6")
         ctx = self.context()
@@ -147,11 +159,6 @@ class Hook(unittest.TestCase):
         self.assertEqual(text2, text)
         self.assertIn("standing permission", head2)
 
-
-    # Registration goes through one launcher at a fixed path, which one allow rule covers.
-    def launcher(self, *args, check=True):
-        return subprocess.run([str(Path(self.home.name, ".claude", "ai-pledge", "register")), *args], env=self.env,
-                              capture_output=True, text=True, check=check)
 
     def test_rehearsal_through_the_launcher_sends_only_name_and_hash_and_records_it(self):
         self.sign("0.6")

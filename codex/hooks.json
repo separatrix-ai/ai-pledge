@@ -1,0 +1,17 @@
+{
+  "description": "Checks that the pledge the person signed is intact in Codex's context, and keeps the registration launcher current.",
+  "hooks": {
+    "SessionStart": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "python3 \"${PLUGIN_ROOT}/scripts/pledge.py\" --harness codex check",
+            "timeout": 10,
+            "statusMessage": "Checking the pledge"
+          }
+        ]
+      }
+    ]
+  }
+}

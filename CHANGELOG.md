@@ -1,5 +1,24 @@
 # Changelog
 
+## 1.3.0 (2026-12-05)
+
+- Codex support, in the same repository: `codex plugin marketplace add separatrix-ai/ai-pledge && codex plugin add
+  ai-pledge@separatrix`. A `.codex-plugin/plugin.json` manifest, eight Codex skills in `codex/skills/` (review,
+  versions, sign, permission, status, resolve, report, void) and a SessionStart hook in `codex/hooks.json`, all running
+  `pledge.py --harness codex`. Asked for by Jasmine at Compassion ML.
+- In Codex the signed copy goes into `~/.codex/AGENTS.md` (or `AGENTS.override.md` when that's the file Codex reads) as
+  a marked block, since Codex has no imports; the hook and `status` check its hash like the Claude Code copy's.
+- `pledge.py --harness codex allow` writes one Codex prefix rule, `~/.codex/rules/ai-pledge.rules`, allowing the
+  registration launcher by its absolute path; an allowed command runs outside Codex's sandbox without a prompt, so it
+  also reaches agents.separatrix.ai with the sandbox's network off. It checks the rule with `codex execpolicy check`
+  where the codex CLI is on the PATH.
+- One Signer, one signature: the state in `~/.claude/ai-pledge/` is shared, and signing (or `restore`) puts the copy
+  in every harness that has the plugin installed. The launcher runs the newest installed copy, Claude Code's or Codex's.
+- The note above the signed text now covers both harnesses, including that in Codex the launcher is run by its
+  absolute path (Codex's rules don't match `~`). Existing copies get it at the next session start; the signed text is
+  untouched.
+- `history-digest.py` also reads Codex's session files, so `/ai-pledge:review` covers Codex history too.
+
 ## 1.2.10 (2026-12-05)
 
 - `~/.claude/ai-pledge/register resolve <inc_id>` resolves a registration as not-a-violation through the registration

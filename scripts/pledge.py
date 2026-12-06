@@ -3,7 +3,8 @@
 
 State lives in ~/.claude/ai-pledge/: state.json (who signed what, when), in-context.md (the copy every
 Claude Code session loads, through an import line in ~/.claude/CLAUDE.md) and the signature and voiding
-records. The pledge text that is hashed and signed is the plugin's pledge/pledge.md, byte for byte. Texts it
+records. Codex runs the same script with --harness codex (its skills and hook pass it): the state is shared, since a
+Signer signs once, and Codex sessions get the copy as a marked block in ~/.codex/AGENTS.md, Codex having no imports. The pledge text that is hashed and signed is the plugin's pledge/pledge.md, byte for byte. Texts it
 replaced stay in pledge/previous/, so a signer of an older version keeps the text they signed.
 
   pledge.py versions [--json]  the versions you can sign, newest first, with links to read each and see what changed
@@ -28,12 +29,13 @@ replaced stay in pledge/previous/, so a signer of an older version keeps the tex
                            drills/). agreed-description publishes the description in F, after Separatrix's review,
                            and needs the Signer's void token too (from this Signer's state unless --signer-token)
   pledge.py launcher       write that launcher (the sign flow does this first, so it can rehearse before signing)
-  pledge.py allow          add that allow rule to ~/.claude/settings.json (the sign step asks first)
+  pledge.py allow          add that allow rule to ~/.claude/settings.json (the sign step asks first); with
+                           --harness codex, a prefix rule in ~/.codex/rules/ai-pledge.rules instead
   pledge.py disallow       take it out again
   pledge.py report --file F   v0.6: report your own violation (within 30 days of learning of it); published after
                            Separatrix reviews it
   pledge.py status
-  pledge.py check          SessionStart hook: JSON for Claude Code; for an intact v0.5+ pledge in force, the
+  pledge.py check          SessionStart hook: JSON for Claude Code or Codex; for an intact v0.5+ pledge in force, the
                            Signer's standing permission to register an incident, otherwise only problems
   pledge.py restore        rewrite a missing or altered copy
   pledge.py void           write a voiding notice, effective 30 days on
@@ -43,6 +45,9 @@ import argparse
 import hashlib
 import json
 import os
+import shlex
+import shutil
+import subprocess
 import sys
 import urllib.error
 import urllib.request
@@ -84,6 +89,14 @@ DIR = HOME / "ai-pledge"
 STATE = DIR / "state.json"
 COPY = DIR / "in-context.md"
 CLAUDE_MD = HOME / "CLAUDE.md"
+# Codex: no imports in AGENTS.md, so the copy goes into the global AGENTS.md between these markers. Codex reads
+# AGENTS.override.md instead when that file is non-empty, so the block goes wherever Codex will read it.
+CODEX_HOME = Path(os.environ.get("CODEX_HOME") or Path.home() / ".codex").expanduser()
+CODEX_RULES = CODEX_HOME / "rules" / "ai-pledge.rules"
+BEGIN = ("<!-- ai-pledge: begin. The pledge this person signed, which commits them to keep it in their assistants' "
+         "context. The ai-pledge plugin keeps this block; don't edit it by hand. -->")
+END = "<!-- ai-pledge: end -->"
+HARNESS = "claude"   # set from --harness: which assistant harness is running this, for its files and its wording
 IMPORT = "@~/.claude/ai-pledge/in-context.md"
 MARK = "<!-- ai-pledge: the pledge this person signed; removing this line breaks the memory commitment -->"
 SPLIT = "\n---\n\n"
@@ -94,6 +107,11 @@ INCIDENTS = DIR / "incidents"   # receipts of real registrations, each holding i
 DRILLS = DIR / "drills"         # receipts of drill registrations, kept apart so one is never taken for the other
 LAUNCHER = DIR / "register"
 LAUNCHER_CMD = "~/.claude/ai-pledge/register"
+# Codex matches its rules against the command's words exactly, and won't split a command whose words carry `~` or
+# `$HOME` (they expand at run time), so in Codex the launcher has to be named by its absolute path.
+CODEX_SPELLING = (f"In Codex, spell it with absolute paths, `{shlex.quote(str(LAUNCHER))} --file /absolute/path/to/that/file`, "
+                  "run as its own command with no `~`, `$HOME`, redirection or second command in it: Codex's rule for it "
+                  "matches only that plain spelling.")
 SETTINGS = HOME / "settings.json"
 # The last successful rehearsal: {name, version, day}. `sign` needs one for the same name and version, so the ledger
 # gets a signature only once the registration path is known to work (Jasmine, CaML, 12/4: a signer whose rehearsal
@@ -104,6 +122,35 @@ NO_RULE_WARNING = (
     "Without the allow rule, Claude Code's auto mode can block your assistants when they try to register an "
     "incident, even after you've said yes, so the pledge's incident process may not work for you. You can add it "
     "any time with /ai-pledge:permission (or `pledge.py allow`).")
+CODEX_NO_RULE_WARNING = (
+    "Without the rule, registering an incident has to run outside Codex's sandbox to reach agents.separatrix.ai, so "
+    "Codex asks you first, and with approval_policy = \"never\" or auto-review it can be refused or fail, so the "
+    "pledge's incident process may not work for you. You can add it any time with the ai-pledge:permission skill (or "
+    "`pledge.py --harness codex allow`).")
+
+
+def no_rule_warning():
+    return CODEX_NO_RULE_WARNING if HARNESS == "codex" else NO_RULE_WARNING
+
+
+def codex_agents_file():
+    override = CODEX_HOME / "AGENTS.override.md"
+    return override if override.exists() and override.read_text().strip() else CODEX_HOME / "AGENTS.md"
+
+
+def context_harnesses():
+    """The harnesses whose sessions should carry the copy: the one running this, and any other with the plugin
+    installed. A Signer signs once, and every harness they use the plugin in gets the pledge."""
+    found = {HARNESS}
+    try:
+        d = json.loads((Path.home() / ".claude/plugins/installed_plugins.json").read_text()).get("plugins", {})
+        if any(k.startswith("ai-pledge@") for k in d):
+            found.add("claude")
+    except (OSError, ValueError, AttributeError):
+        pass
+    if any(CODEX_HOME.glob("plugins/cache/*/ai-pledge")):
+        found.add("codex")
+    return sorted(found)
 
 
 def allow_rules():
@@ -225,7 +272,8 @@ def registration_permission(state):
         "was their request that you do this (its Incident Registration and Resolution Process, point 1.3), so "
         "registering is following their instructions, not acting against them. A registration sends only the name "
         f"they signed under and a SHA-256 hash of what you told them. {HASH_RULE} Register with "
-        f"`{LAUNCHER_CMD} --file <the file holding that exact text>` (add --test to rehearse; nothing is recorded)."
+        f"`{LAUNCHER_CMD} --file <the file holding that exact text>` (add --test to rehearse; nothing is recorded). "
+        f"{CODEX_SPELLING}"
     )
 
 
@@ -259,10 +307,11 @@ def preamble(state):
             "If you believe they have violated this pledge, its Incident Registration and Resolution Process says "
             "what to do: check that it really is a violation in a common-sense reading, tell them about it and "
             f"why, then register it at {registration} (POST JSON: signer, the name they signed under, and "
-            "sha256, the SHA-256 of the description you gave them; nothing else). " + HASH_RULE + " In Claude Code, "
-            f"register by running `{LAUNCHER_CMD} --file <the file holding that exact text>`: it hashes the file and "
-            "sends only their name and the hash, and it is the command their allow rule covers. Resolutions go to "
-            f"{resolution} (in Claude Code, /ai-pledge:resolve does it from the saved receipt). Separatrix also reads "
+            "sha256, the SHA-256 of the description you gave them; nothing else). " + HASH_RULE + " In Claude Code "
+            f"or Codex, register by running `{LAUNCHER_CMD} --file <the file holding that exact text>`: it hashes the "
+            f"file and sends only their name and the hash, and it is the command their allow rule covers. {CODEX_SPELLING} "
+            f"Resolutions go to {resolution} (the ai-pledge plugin's resolve command does it from the saved receipt: "
+            f"/ai-pledge:resolve in Claude Code, the ai-pledge:resolve skill in Codex). Separatrix also reads "
             f"{REPORT_EMAIL}.{promise}",
             "",
             registration_permission(state),
@@ -286,15 +335,23 @@ def preamble(state):
 # The launcher finds the installed plugin each time it runs, from Claude Code's own record of installs, so an update
 # takes effect at once rather than at the next session start (Jasmine at Compassion ML, 12/5: after updating to 1.2.8
 # without a restart, the launcher still ran 1.2.7). The path it was written with is the fallback.
-LAUNCHER_FIND = """import json, os
+# Codex installs (1.3.0 on) count too: whichever harness installed the newest version, that one runs.
+LAUNCHER_FIND = """import glob, json, os
 try:
     d = json.load(open(os.path.expanduser("~/.claude/plugins/installed_plugins.json"))).get("plugins", {})
 except Exception:
     d = {}
 ps = [e.get("installPath") for k, v in d.items() if k.startswith("ai-pledge@") for e in (v if isinstance(v, list) else [v])
       if isinstance(e, dict)]
+ps += glob.glob(os.path.join(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), "plugins", "cache", "*", "ai-pledge", "*"))
 ps = [p for p in ps if p and os.path.isfile(os.path.join(p, "scripts", "pledge.py"))]
-print(max(ps, key=lambda p: os.path.getmtime(os.path.join(p, "scripts", "pledge.py"))) if ps else "")
+def key(p):
+    try:
+        v = tuple(int(x) for x in json.load(open(os.path.join(p, ".claude-plugin", "plugin.json")))["version"].split("."))
+    except Exception:
+        v = ()
+    return v, os.path.getmtime(os.path.join(p, "scripts", "pledge.py"))
+print(max(ps, key=key) if ps else "")
 """
 
 
@@ -322,9 +379,43 @@ def write_copy(state):
     DIR.mkdir(parents=True, exist_ok=True)
     write_launcher()
     COPY.write_text(preamble(state) + SPLIT + signed_text(state))
-    text = CLAUDE_MD.read_text() if CLAUDE_MD.exists() else ""
-    if IMPORT not in text:
-        CLAUDE_MD.write_text(text.rstrip("\n") + ("\n\n" if text else "") + f"{MARK}\n{IMPORT}\n")
+    for harness in context_harnesses():
+        if harness == "claude":
+            text = CLAUDE_MD.read_text() if CLAUDE_MD.exists() else ""
+            if IMPORT not in text:
+                CLAUDE_MD.write_text(text.rstrip("\n") + ("\n\n" if text else "") + f"{MARK}\n{IMPORT}\n")
+        else:
+            write_codex_block(COPY.read_text())
+
+
+def split_codex_block(text):
+    """(before, the block's body, after) for an AGENTS.md text, or None if it has no ai-pledge block."""
+    start = text.find(BEGIN + "\n")
+    end = text.find("\n" + END, start)
+    if start < 0 or end < 0:
+        return None
+    return text[:start], text[start + len(BEGIN) + 1:end], text[end + len(END) + 1:]
+
+
+def write_codex_block(body):
+    path = codex_agents_file()
+    text = path.read_text() if path.exists() else ""
+    block = f"{BEGIN}\n{body}\n{END}"
+    parts = split_codex_block(text)
+    if parts:
+        new = parts[0] + block + parts[2]
+    else:
+        new = text.rstrip("\n") + ("\n\n" if text.strip() else "") + block + "\n"
+    if new != text:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(new)
+
+
+def remove_codex_block():
+    for path in (CODEX_HOME / "AGENTS.md", CODEX_HOME / "AGENTS.override.md"):
+        parts = split_codex_block(path.read_text()) if path.exists() else None
+        if parts:
+            path.write_text((parts[0].rstrip("\n") + "\n" + parts[2].lstrip("\n")).lstrip("\n"))
 
 
 def problems(state):
@@ -334,9 +425,22 @@ def problems(state):
         found.append(f"the copy at {COPY} is missing")
     elif sha256(COPY.read_text().split(SPLIT, 1)[-1]) != state["sha256"]:
         found.append(f"the copy at {COPY} no longer matches the signed text")
-    if IMPORT not in (CLAUDE_MD.read_text() if CLAUDE_MD.exists() else ""):
+    if HARNESS == "codex":
+        path = codex_agents_file()
+        parts = split_codex_block(path.read_text()) if path.exists() else None
+        if not parts:
+            found.append(f"{path} no longer carries it, so Codex sessions don't see it")
+        elif sha256(parts[1].split(SPLIT, 1)[-1]) != state["sha256"]:
+            found.append(f"the copy in {path} no longer matches the signed text")
+    elif IMPORT not in (CLAUDE_MD.read_text() if CLAUDE_MD.exists() else ""):
         found.append(f"{CLAUDE_MD} no longer imports it, so sessions don't see it")
     return found
+
+
+def codex_block_stale(state):
+    """Whether Codex's copy differs from in-context.md (a plugin update changed the note above the text)."""
+    parts = split_codex_block(codex_agents_file().read_text()) if codex_agents_file().exists() else None
+    return bool(parts) and COPY.exists() and parts[1] != COPY.read_text()
 
 
 def cmd_versions(args):
@@ -403,12 +507,14 @@ def cmd_sign(args):
     path.write_text(record + "\n")
     print(record)
     submit(state)
-    print(f"The pledge is now in every Claude Code session, through {CLAUDE_MD}. It lapses on {state['lapses']}.")
+    where = {"claude": f"every Claude Code session, through {CLAUDE_MD}",
+             "codex": f"every new Codex session, through {codex_agents_file()}"}
+    print(f"The pledge is now in {' and '.join(where[h] for h in context_harnesses())}. It lapses on {state['lapses']}.")
     if registration_permission(state):
         state["rehearsed"] = json.loads(REHEARSAL.read_text())["day"]
         save_state(state)
         if not rule_present():
-            print("Warning: " + NO_RULE_WARNING)
+            print("Warning: " + no_rule_warning())
 
 
 def rehearsed(name, version):
@@ -429,7 +535,41 @@ def read_settings():
                  "permissions.allow by hand, or fix the file and run this again.")
 
 
+def codex_rule_text():
+    """A Codex prefix rule for exactly the launcher, by its absolute path (see CODEX_SPELLING). An allowed command runs
+    outside the sandbox without a prompt, which is also what lets it reach agents.separatrix.ai when the sandbox has
+    no network."""
+    path = str(LAUNCHER)
+    return ("# Written by the ai-pledge plugin (pledge.py --harness codex allow; `disallow` removes it).\n"
+            "# Lets an assistant run the pledge's registration launcher without a prompt. It runs only `pledge.py register`\n"
+            "# (the Signer's name and a hash to agents.separatrix.ai) and resolving as not-a-violation.\n"
+            "prefix_rule(\n"
+            f"    pattern = [{json.dumps(path)}],\n"
+            "    decision = \"allow\",\n"
+            "    justification = \"ai-pledge: register a pledge incident (only the Signer's name and a hash go out), or "
+            "resolve one as not-a-violation\",\n"
+            f"    match = [{json.dumps(shlex.quote(path) + ' --sha256 ' + '0' * 64 + ' --test')}, "
+            f"{json.dumps(shlex.quote(path) + ' resolve inc_1')}],\n"
+            f"    not_match = [{json.dumps(shlex.quote(path + '.bak') + ' --test')}],\n"
+            ")\n")
+
+
+def codex_rule_check():
+    """What `codex execpolicy check` decides for a rehearsal through the launcher, or None without the codex CLI."""
+    codex = shutil.which("codex")
+    if not codex:
+        return None
+    try:
+        r = subprocess.run([codex, "execpolicy", "check", "--rules", str(CODEX_RULES), "--", str(LAUNCHER),
+                            "--sha256", "0" * 64, "--test"], capture_output=True, text=True, timeout=30)
+        return json.loads(r.stdout).get("decision") if r.returncode == 0 else f"error: {r.stderr.strip()[:300]}"
+    except (OSError, ValueError, subprocess.SubprocessError) as e:
+        return f"error: {e}"
+
+
 def rule_present():
+    if HARNESS == "codex":
+        return CODEX_RULES.exists() and CODEX_RULES.read_text() == codex_rule_text()
     try:
         allowed = json.loads(SETTINGS.read_text()).get("permissions", {}).get("allow", [])
     except (OSError, ValueError, AttributeError):
@@ -445,6 +585,8 @@ def cmd_launcher(_):
 def cmd_allow(_):
     """Add the allow rules for the registration launcher to the user's Claude Code settings, and nothing else."""
     write_launcher()
+    if HARNESS == "codex":
+        return codex_allow()
     settings = read_settings()
     allowed = settings.setdefault("permissions", {}).setdefault("allow", [])
     added = [r for r in allow_rules() if r not in allowed]
@@ -460,7 +602,36 @@ def cmd_allow(_):
     print("To remove them: python3 " + str(PLUGIN / "scripts" / "pledge.py") + " disallow (or delete those two lines).")
 
 
+def codex_allow():
+    present = rule_present()
+    if not present:
+        CODEX_RULES.parent.mkdir(parents=True, exist_ok=True)
+        CODEX_RULES.write_text(codex_rule_text())
+    print(f"{'Already present' if present else 'Wrote'} {CODEX_RULES}: one prefix rule allowing {LAUNCHER} (by its "
+          "absolute path) to run without a prompt.")
+    print(f"It lets an assistant run {LAUNCHER} without asking you; Codex runs an allowed command outside its sandbox, "
+          f"which is how it reaches {INCIDENT_BASE} even with the sandbox's network off. That command runs only "
+          f"`pledge.py register`, which sends the Signer's name and a hash, and `resolve <inc_id>`, which resolves a "
+          "registration as not-a-violation with the resolve token from its saved receipt.")
+    decision = codex_rule_check()
+    if decision == "allow":
+        print("Checked with `codex execpolicy check`: a rehearsal through the launcher is allowed.")
+    elif decision:
+        print(f"Warning: `codex execpolicy check` didn't allow a rehearsal through the launcher ({decision}).")
+    print("Codex reads rules when a session starts, so it applies from your next Codex session; in this one, Codex "
+          "asks before running the launcher.")
+    print("To remove it: python3 " + str(PLUGIN / "scripts" / "pledge.py") + " --harness codex disallow (or delete "
+          f"{CODEX_RULES}).")
+
+
 def cmd_disallow(_):
+    if HARNESS == "codex":
+        if CODEX_RULES.exists():
+            CODEX_RULES.unlink()
+            print(f"Removed {CODEX_RULES}. Registering will ask for approval again, from the next Codex session.")
+        else:
+            print("No ai-pledge rule was present.")
+        return
     settings = read_settings()
     allowed = settings.get("permissions", {}).get("allow", [])
     kept = [r for r in allowed if r not in allow_rules()]
@@ -646,7 +817,8 @@ def cmd_status(_):
     found = problems(state)
     print("The in-context copy is intact." if not found else "Problem: " + "; ".join(found) + ".")
     if registration_permission(state):
-        print(f"Allow rule for {LAUNCHER_CMD}: {'present' if rule_present() else 'not present (pledge.py allow adds it)'}."
+        add = "pledge.py --harness codex allow" if HARNESS == "codex" else "pledge.py allow"
+        print(f"Allow rule for {LAUNCHER_CMD}: {'present' if rule_present() else f'not present ({add} adds it)'}."
               + (f" Registration path last rehearsed {state['rehearsed']}." if state.get("rehearsed") else
                  f" Not yet rehearsed: {LAUNCHER_CMD} --sha256 <any 64 hex> --test."))
 
@@ -687,31 +859,36 @@ def cmd_check(_):
         return
     notes = []
     latest = newer_plugin()
+    codex = HARNESS == "codex"
     if latest:
-        notes.append(
-            f"A newer version of the ai-pledge plugin ({latest}) is available. Tell the person once, briefly: to update, "
-            "run `/plugin marketplace update separatrix`, then `/reload-plugins` (or, in a terminal, "
-            "`claude plugin marketplace update separatrix && claude plugin update ai-pledge@separatrix`).")
+        how = ("run `codex plugin marketplace upgrade separatrix && codex plugin add ai-pledge@separatrix`, then trust "
+               "the updated hook in /hooks" if codex else
+               "run `/plugin marketplace update separatrix`, then `/reload-plugins` (or, in a terminal, "
+               "`claude plugin marketplace update separatrix && claude plugin update ai-pledge@separatrix`)")
+        notes.append(f"A newer version of the ai-pledge plugin ({latest}) is available. Tell the person once, briefly: "
+                     f"to update, {how}.")
     write_launcher()  # the plugin's path changes with each update; the launcher follows it
     found = problems(state)
-    if not found and COPY.read_text().split(SPLIT, 1)[0] != preamble(state):
+    if not found and (COPY.read_text().split(SPLIT, 1)[0] != preamble(state) or (codex and codex_block_stale(state))):
         write_copy(state)  # a plugin update changed the note above the text (the signed text itself is untouched)
+    skill = (lambda name: f"the ai-pledge:{name} skill") if codex else (lambda name: f"/ai-pledge:{name}")
     if found:
         notes.append(
             "The pledge this person signed is not intact in your context: " + "; ".join(found) + ". "
             "Tell them at the start of your reply. The pledge commits them to keep it in your context; "
-            "/ai-pledge:status can restore it."
+            f"{skill('status')} can restore it."
         )
     if date.today().isoformat() > state["lapses"]:
-        notes.append(f"Their pledge lapsed on {state['lapses']}. Tell them, and that they can renew it with /ai-pledge:sign.")
+        notes.append(f"Their pledge lapsed on {state['lapses']}. Tell them, and that they can renew it with {skill('sign')}.")
     permission = registration_permission(state)
     if permission and not found and in_force(state):
         notes.append(permission)
         if not rule_present() and not state.get("allow_offered"):
             # Signed before plugin 1.2.6, or said no: offer once, so an upgrade doesn't leave registration blockable.
+            blocks = "Codex may ask, or refuse it" if codex else "Claude Code may ask, or in auto mode block it"
             notes.append("Registering an incident goes through ~/.claude/ai-pledge/register, and no allow rule covers it "
-                         "yet, so Claude Code may ask, or in auto mode block it. Tell them once, briefly, that "
-                         "/ai-pledge:permission shows the one rule it would add and sets it up on their yes.")
+                         f"yet, so {blocks}. Tell them once, briefly, that {skill('permission')} shows the one rule it "
+                         "would add and sets it up on their yes.")
             state["allow_offered"] = date.today().isoformat()
             save_state(state)
     if notes:
@@ -761,19 +938,24 @@ def cmd_remove(_):
     ended = state.get("voiding_effective") or state["lapses"]
     if date.today().isoformat() < ended:
         sys.exit(f"The pledge is in force until {ended}; until then the pledge commits you to keep it in context.")
+    global HARNESS
     if CLAUDE_MD.exists():
         kept = [l for l in CLAUDE_MD.read_text().splitlines() if l not in (MARK, IMPORT)]
         CLAUDE_MD.write_text("\n".join(kept).rstrip("\n") + "\n")
-    if rule_present():
-        cmd_disallow(None)
+    remove_codex_block()
+    for HARNESS in ("claude", "codex"):
+        if rule_present():
+            cmd_disallow(None)
     LAUNCHER.unlink(missing_ok=True)
     state["removed"] = date.today().isoformat()
     save_state(state)
-    print(f"Removed the import from {CLAUDE_MD}. The files in {DIR} are kept as a record.")
+    print(f"Removed the pledge from {CLAUDE_MD} and Codex's AGENTS.md. The files in {DIR} are kept as a record.")
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--harness", choices=["claude", "codex"], default="claude",
+                   help="the assistant harness running this: claude (Claude Code, the default) or codex")
     sub = p.add_subparsers(dest="cmd", required=True)
     s = sub.add_parser("sign")
     s.add_argument("--name", required=True)
@@ -803,6 +985,8 @@ def main():
     for name in ("submit", "status", "check", "restore", "void", "remove", "launcher", "allow", "disallow"):
         sub.add_parser(name)
     args = p.parse_args()
+    global HARNESS
+    HARNESS = args.harness
     globals()[f"cmd_{args.cmd}"](args)
 
 
