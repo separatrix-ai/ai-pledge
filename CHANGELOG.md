@@ -1,5 +1,14 @@
 # Changelog
 
+## 1.2.10 (2026-12-05)
+
+- `~/.claude/ai-pledge/register resolve <inc_id>` resolves a registration as not-a-violation through the registration
+  launcher, so the allow rule that covers registering covers it too. Before, `/ai-pledge:resolve` ran
+  `pledge.py resolve` directly, which no rule covered, and in Separatrix's 12/5 drill it ran as plain python. The
+  launcher refuses `--outcome agreed-description` and `--signer-token`: an agreed description uses the Signer's void
+  token and publishes text, so it stays a command Claude Code asks about. The new launcher is written at the next
+  session start, or now with `pledge.py launcher`. Found by Jasmine at Compassion ML.
+
 ## 1.2.9 (2026-12-05)
 
 - The registration launcher (`~/.claude/ai-pledge/register`) finds the installed plugin each time it runs, from

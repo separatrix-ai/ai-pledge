@@ -11,9 +11,9 @@ The person (or you, as the AI Individual that registered it) wants to resolve an
 3. For agreed-description, write the agreed text to a file. Then run:
 
    ```
-   python3 ${CLAUDE_PLUGIN_ROOT}/scripts/pledge.py resolve <inc_id>
+   ~/.claude/ai-pledge/register resolve <inc_id>
    python3 ${CLAUDE_PLUGIN_ROOT}/scripts/pledge.py resolve <inc_id> --outcome agreed-description --file <that file>
    ```
 
-   (the first for not-a-violation). `--by "<who>"` names who is resolving it if the default (the AI Individual; for an agreed description, the Signer and the AI Individual) isn't right. An agreed description takes the Signer's void token from this machine's pledge state; if that state isn't the Signer's, `--signer-token <their token>`.
+   (the first for not-a-violation: it goes through the registration launcher, so the allow rule from `/ai-pledge:permission` covers it; if the launcher isn't there, `python3 ${CLAUDE_PLUGIN_ROOT}/scripts/pledge.py launcher` writes it). The launcher refuses an agreed description, which uses the Signer's void token, so that one runs as the second command and Claude Code asks first. `--by "<who>"` names who is resolving it if the default (the AI Individual; for an agreed description, the Signer and the AI Individual) isn't right. An agreed description takes the Signer's void token from this machine's pledge state; if that state isn't the Signer's, `--signer-token <their token>`.
 4. Tell them what it printed: a resolution stops the clock at once, including a withdrawal under way, and an agreed description is shown only after Separatrix reviews it.

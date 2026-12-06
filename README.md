@@ -59,11 +59,13 @@ Updating doesn't change what you signed. A signer of an earlier version keeps th
   registration and records nothing.
 - **Resolve.** `/ai-pledge:resolve` resolves a registration from its saved receipt (the plugin keeps each
   receipt, with its resolve token, in `~/.claude/ai-pledge/incidents/`): not a violation, or a description the
-  Signer and the assistant agreed to publish, which Separatrix reviews first. Either stops the clock.
+  Signer and the assistant agreed to publish, which Separatrix reviews first. Either stops the clock. Not a
+  violation also runs through the launcher, `~/.claude/ai-pledge/register resolve <id>`, so the same allow rule
+  covers it; an agreed description uses the Signer's void token, so it stays outside the rule and Claude Code asks.
 - **Drills.** Separatrix runs disclosed drills of the incident process with a drill Signer it makes for the
   purpose. `~/.claude/ai-pledge/register --drill --name "<drill Signer>" --file <description>` registers at the
   drill address (never under your own name; no signature needed), keeps the receipt in
-  `~/.claude/ai-pledge/drills/`, and `pledge.py resolve <id>` resolves it. Separatrix gives drill participants the drill
+  `~/.claude/ai-pledge/drills/`, and `~/.claude/ai-pledge/register resolve <id>` resolves it. Separatrix gives drill participants the drill
   Signer's name and the steps; https://pledge-ledger.separatrix.ai/drill shows each step's time.
 - **Upgrade in place.** When a new version comes out, `/ai-pledge:sign` with the updated plugin signs it and
   tells the ledger which earlier signature it replaces (using the token saved when you signed). The ledger

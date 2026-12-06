@@ -16,8 +16,9 @@ replaced stay in pledge/previous/, so a signer of an older version keeps the tex
   pledge.py register (--file F | --sha256 H) [--test [--name NAME --version V]]
                            register an incident under the Signer's name (only the name and the hash go out);
                            --test posts to the rehearsal endpoint, which checks it the same way and records
-                           nothing. Before signing, --test takes the name and version about to be signed. Assistants run it as ~/.claude/ai-pledge/register, a two-line launcher the
+                           nothing. Before signing, --test takes the name and version about to be signed. Assistants run it as ~/.claude/ai-pledge/register, a short launcher the
                            plugin keeps pointed at itself, so one narrow allow rule can cover exactly this.
+                           `~/.claude/ai-pledge/register resolve INC` resolves not-a-violation through the same launcher
   pledge.py register --drill --name NAME (--file F | --sha256 H) [--version V]
                            a disclosed drill of the incident process: registers at agents.separatrix.ai/drill/...
                            under a drill Signer Separatrix made (NAME says "drill"), never the person's own name;
@@ -300,10 +301,13 @@ print(max(ps, key=lambda p: os.path.getmtime(os.path.join(p, "scripts", "pledge.
 def launcher_text():
     return ("#!/bin/sh\n"
             "# Registers a pledge incident under the Signer's name, or with --test rehearses one (nothing recorded).\n"
-            "# Written by the ai-pledge plugin. It runs the installed plugin's `pledge.py register` and nothing else, so\n"
-            "# an allow rule for this file allows that and nothing else. Remove the rule: pledge.py disallow.\n"
+            "# With `resolve <inc_id>` first, it resolves a registration as not-a-violation from its saved receipt.\n"
+            "# Written by the ai-pledge plugin. It runs the installed plugin's `pledge.py register`, or `pledge.py resolve`\n"
+            "# held to not-a-violation, and nothing else, so an allow rule for this file allows those and nothing else.\n"
+            "# Remove the rule: pledge.py disallow.\n"
             f"P=$(python3 -c '{LAUNCHER_FIND}' 2>/dev/null)\n"
             f"[ -n \"$P\" ] || P=\"{PLUGIN}\"\n"
+            "if [ \"$1\" = resolve ]; then shift; exec python3 \"$P/scripts/pledge.py\" resolve --via-launcher \"$@\"; fi\n"
             "exec python3 \"$P/scripts/pledge.py\" register \"$@\"\n")
 
 
@@ -435,7 +439,7 @@ def rule_present():
 
 def cmd_launcher(_):
     write_launcher()
-    print(f"{LAUNCHER_CMD} is in place ({LAUNCHER}). It runs only `pledge.py register`.")
+    print(f"{LAUNCHER_CMD} is in place ({LAUNCHER}). It runs only `pledge.py register`, and `resolve` held to not-a-violation.")
 
 
 def cmd_allow(_):
@@ -450,7 +454,9 @@ def cmd_allow(_):
         SETTINGS.write_text(json.dumps(settings, indent=2) + "\n")
     print(f"{'Added' if added else 'Already present'} in {SETTINGS} (permissions.allow): {', '.join(allow_rules())}")
     print(f"They let an assistant run {LAUNCHER_CMD} without a permission prompt or an auto-mode review. That "
-          f"command runs only `pledge.py register`, which sends the Signer's name and a hash to {INCIDENT_BASE}.")
+          f"command runs only `pledge.py register`, which sends the Signer's name and a hash to {INCIDENT_BASE}, and "
+          f"`{LAUNCHER_CMD} resolve <inc_id>`, which resolves a registration as not-a-violation with the resolve "
+          f"token from its saved receipt (an agreed description, which uses the Signer's void token, stays outside it).")
     print("To remove them: python3 " + str(PLUGIN / "scripts" / "pledge.py") + " disallow (or delete those two lines).")
 
 
@@ -550,6 +556,12 @@ def post_incident(url, body, on_failure=""):
 def cmd_resolve(args):
     """Resolve a registration with the resolve token from its saved receipt. The resolution goes to the matching
     incident-resolution address (the registration's own version, and /drill for a drill)."""
+    # The allow rule for the launcher covers resolving, but only as not-a-violation, which sends nothing of the
+    # Signer's: an agreed description uses their void token and publishes text, so its command is one they see.
+    if args.via_launcher and (args.outcome != "not-a-violation" or args.signer_token):
+        sys.exit(f"{LAUNCHER_CMD} resolve does not-a-violation only. An agreed description uses the Signer's void "
+                 f"token, so run it as python3 {PLUGIN / 'scripts' / 'pledge.py'} resolve {args.registration} "
+                 "--outcome agreed-description --file <the agreed text>, once they've said yes to that exact text.")
     inc = args.registration.strip()
     found = [p for p in (INCIDENTS / f"{inc}.json", DRILLS / f"{inc}.json") if p.exists()]
     if not found:
@@ -787,6 +799,7 @@ def main():
     v.add_argument("--by", help="who is resolving it (default: the AI Individual, or the Signer and the AI Individual)")
     v.add_argument("--signer-token", help="for agreed-description: the Signer's void token, if this machine's "
                    "pledge state isn't that Signer's (a drill Signer's, say)")
+    v.add_argument("--via-launcher", action="store_true", help=argparse.SUPPRESS)
     for name in ("submit", "status", "check", "restore", "void", "remove", "launcher", "allow", "disallow"):
         sub.add_parser(name)
     args = p.parse_args()

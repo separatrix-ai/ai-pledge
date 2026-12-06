@@ -327,6 +327,22 @@ class Hook(unittest.TestCase):
         self.assertEqual((body["signer_token"], body["description"], body["by"]),
                          ("tok", "We agree: the eval was disclosed late.", "the Signer and the AI Individual"))
 
+    def test_the_launcher_resolves_not_a_violation_and_leaves_agreed_descriptions_outside_the_rule(self):
+        self.sign("0.6")
+        self.launcher("--sha256", "b" * 64)
+        self.server.incidents.clear()
+        desc = Path(self.home.name, "agreed.md")
+        desc.write_text("We agree.\n")
+        r = self.launcher("resolve", "inc_7", "--outcome", "agreed-description", "--file", str(desc), check=False)
+        self.assertIn("not-a-violation only", r.stderr)
+        r = self.launcher("resolve", "inc_7", "--signer-token", "tok", check=False)
+        self.assertIn("not-a-violation only", r.stderr)
+        self.assertEqual(self.server.incidents, [])
+        out = self.launcher("resolve", "inc_7", "--by", "the drill AI Individual").stdout
+        self.assertEqual(self.server.incidents, [("/pledge/0.6/incident-resolution", {
+            "registration": "inc_7", "outcome": "not-a-violation", "resolve_token": "rt_x", "by": "the drill AI Individual"})])
+        self.assertIn("inc_7 is resolved", out)
+
     def test_resolve_without_a_receipt_says_so_and_sends_nothing(self):
         self.sign("0.6")
         self.server.incidents.clear()
@@ -342,7 +358,7 @@ class Hook(unittest.TestCase):
         self.assertFalse((self.pledge_dir() / "incidents").exists())
         self.assertFalse(self.state_path().exists())
         self.server.incidents.clear()
-        self.assertIn("DRILL: inc_7 is resolved", self.run_pledge("resolve", "inc_7").stdout)
+        self.assertIn("DRILL: inc_7 is resolved", self.launcher("resolve", "inc_7").stdout)
         self.assertEqual(self.server.incidents[0][0], "/drill/pledge/0.6/incident-resolution")
 
     def test_a_signers_drill_never_uses_their_name_or_their_receipts(self):
