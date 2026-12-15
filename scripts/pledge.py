@@ -34,9 +34,12 @@ replaced stay in pledge/previous/, so a signer of an older version keeps the tex
   pledge.py disallow       take it out again
   pledge.py report --file F   v0.6: report your own violation (within 30 days of learning of it); published after
                            Separatrix reviews it
+  pledge.py autoupdate [--off]   turn Claude Code's background auto-update on for this plugin's marketplace (the
+                           sign and permission steps offer it); off by default for a marketplace like this one
   pledge.py status
   pledge.py check          SessionStart hook: JSON for Claude Code or Codex; for an intact v0.5+ pledge in force, the
-                           Signer's standing permission to register an incident, otherwise only problems
+                           Signer's standing permission to register an incident, otherwise only problems; and,
+                           once each, a newer plugin (which the assistant updates itself) or a newer pledge text
   pledge.py restore        rewrite a missing or altered copy
   pledge.py void           write a voiding notice, effective 30 days on
   pledge.py remove         take the copy out of context once voiding has taken effect
@@ -821,10 +824,18 @@ def cmd_status(_):
         print(f"Allow rule for {LAUNCHER_CMD}: {'present' if rule_present() else f'not present ({add} adds it)'}."
               + (f" Registration path last rehearsed {state['rehearsed']}." if state.get("rehearsed") else
                  f" Not yet rehearsed: {LAUNCHER_CMD} --sha256 <any 64 hex> --test."))
+    if HARNESS == "claude":
+        print("Automatic plugin updates: " + ("on." if auto_update_on() else "off (`pledge.py autoupdate` turns them on)."))
 
 
-UPDATE_CHECK = DIR / "update-check.json"
+UPDATE_CHECK = DIR / "update-check.json"   # the day's answer from GitHub: {day, latest}
+NOTICES = DIR / "notices.json"            # which notices have been given, so each is given once (see cmd_check)
 REMOTE_MANIFEST = "https://raw.githubusercontent.com/separatrix-ai/ai-pledge/HEAD/.claude-plugin/plugin.json"
+MARKETPLACE = "separatrix"
+MARKETPLACE_SOURCE = {"source": "github", "repo": "separatrix-ai/ai-pledge"}
+# With Claude Code's background auto-update on, it updates the plugin within about ten minutes of a session's first
+# message; the update note waits this long for it before telling anyone.
+AUTO_UPDATE_GRACE_DAYS = 2
 
 
 def plugin_version_key(v):
@@ -834,11 +845,15 @@ def plugin_version_key(v):
         return ()
 
 
+def this_plugin_version():
+    return json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text())["version"]
+
+
 def newer_plugin():
     """The newest published plugin version if it's newer than this one, else None. Asks GitHub at most once a day
     and never holds up a session: any failure just means no note."""
     try:
-        here = json.loads((PLUGIN / ".claude-plugin/plugin.json").read_text())["version"]
+        here = this_plugin_version()
         cached = json.loads(UPDATE_CHECK.read_text()) if UPDATE_CHECK.exists() else {}
         if cached.get("day") == date.today().isoformat():
             latest = cached.get("latest")
@@ -853,20 +868,208 @@ def newer_plugin():
         return None
 
 
+def load_notices():
+    try:
+        return json.loads(NOTICES.read_text())
+    except (OSError, ValueError):
+        return {}
+
+
+def save_notices(notices):
+    DIR.mkdir(parents=True, exist_ok=True)
+    NOTICES.write_text(json.dumps(notices, indent=2) + "\n")
+
+
+def auto_update_on():
+    """Whether Claude Code's background auto-update covers this marketplace. Claude Code reads `autoUpdate` on the
+    marketplace's extraKnownMarketplaces entry in settings first, then on its known_marketplaces.json entry (which
+    /plugin's toggle writes); third-party marketplaces are off by default, and DISABLE_UPDATES, DISABLE_AUTOUPDATER
+    or CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC turn the whole pass off unless FORCE_AUTOUPDATE_PLUGINS is set
+    (code.claude.com/docs/en/plugins/loading, "When auto-update runs")."""
+    if (any(os.environ.get(v) for v in ("DISABLE_UPDATES", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"))
+            and not os.environ.get("FORCE_AUTOUPDATE_PLUGINS")):
+        return False
+    for path, key in ((SETTINGS, "extraKnownMarketplaces"), (HOME / "plugins" / "known_marketplaces.json", None)):
+        try:
+            d = json.loads(path.read_text())
+            entry = (d.get(key, {}) if key else d).get(MARKETPLACE, {})
+            if "autoUpdate" in entry:
+                return bool(entry["autoUpdate"])
+        except (OSError, ValueError, AttributeError):
+            pass
+    return False
+
+
+def version_dir_key(p, root):
+    """Sort key for a desktop app's bundled Claude Code: the <version> directory right under claude-code/."""
+    return plugin_version_key(p.relative_to(root).parts[0])
+
+
+def claude_executable():
+    """How to run Claude Code here: "claude" when it's on the PATH, else the full path of one installed copy, else
+    None. The Claude desktop app runs its own copy and puts nothing on the PATH (Jasmine at Compassion ML, 12/15, on
+    Windows: `claude` was "not recognized"), and an older desktop app put a Claude.exe in WindowsApps that opens the
+    app instead of the CLI, so that one doesn't count. Locations, from Claude Code's docs and the desktop app's layout:
+    the native installer's ~/.local/bin/claude (claude.exe on Windows), the old local install's ~/.claude/local/claude,
+    and the desktop app's claude-code/<version>/ folder under ~/Library/Application Support/Claude (macOS, inside
+    <id>/claude.app), %APPDATA%\\Claude (Windows) or, for the Microsoft Store app, the same under
+    %LOCALAPPDATA%\\Packages\\Claude_<id>\\LocalCache\\Roaming."""
+    on_path = shutil.which("claude")
+    if on_path and "windowsapps" not in on_path.lower():
+        return "claude"
+    home = Path.home()
+    for p in (home / ".local/bin/claude.exe", home / ".local/bin/claude", home / ".claude/local/claude"):
+        if p.is_file():
+            return str(p)
+    roots = [home / "Library/Application Support/Claude"]
+    for var in ("APPDATA", "LOCALAPPDATA"):
+        if os.environ.get(var):
+            base = Path(os.environ[var])
+            roots += [base / "Claude"] if var == "APPDATA" else list(base.glob("Packages/*Claude_*/LocalCache/Roaming/Claude"))
+    found = []
+    for root in roots:
+        cc = root / "claude-code"
+        for pattern in ("*/claude.exe", "*/*/claude.exe", "*/claude.app/Contents/MacOS/claude",
+                        "*/*/claude.app/Contents/MacOS/claude"):
+            found += [(version_dir_key(p, cc), p) for p in cc.glob(pattern) if p.is_file()]
+    return str(max(found)[1]) if found else None
+
+
+def command_line(*words):
+    """A command for the assistant's shell: double-quoted words on Windows (Git Bash takes it as is; PowerShell needs `& `
+    in front of a quoted program, which update_note says), sh quoting elsewhere."""
+    if os.name == "nt":
+        return " ".join(f'"{w}"' if (" " in w or "\\" in w) else w for w in words)
+    return shlex.join(words)
+
+
+def this_script():
+    return [sys.executable or "python3", str(PLUGIN / "scripts" / "pledge.py")] + (["--harness", "codex"] if HARNESS == "codex" else [])
+
+
+def update_note(state, latest):
+    """What the assistant is told when a newer plugin is out: a software update, done by the assistant itself."""
+    here = this_plugin_version()
+    signed = (f"The pledge {state['name']} signed (v{state['version']}) is unchanged, and updating doesn't change it: "
+              "this is not a new pledge or a new pledge version, so don't describe it as one.")
+    if HARNESS == "codex":
+        codex = "codex"
+        steps = [command_line(codex, "plugin", "marketplace", "upgrade", MARKETPLACE),
+                 command_line(codex, "plugin", "add", f"ai-pledge@{MARKETPLACE}")]
+        after = ("Codex runs a plugin's hook only after it's trusted, and asks again after each update, so tell them that in "
+                 "their next Codex session they trust ai-pledge's updated hook in /hooks.")
+        offer = ""
+    else:
+        exe = claude_executable()
+        steps = [command_line(exe or "claude", "plugin", "marketplace", "update", MARKETPLACE),
+                 command_line(exe or "claude", "plugin", "update", f"ai-pledge@{MARKETPLACE}")]
+        if exe and exe != "claude":
+            where = f" `claude` isn't on the PATH here, so these name the Claude Code executable found at {exe}." + (
+                " In PowerShell, put `& ` in front of each (the call operator, for a quoted program path)."
+                if os.name == "nt" else "")
+        elif not exe:
+            where = (" If `claude` isn't found, run the Claude Code executable by its full path instead: "
+                     "~/.local/bin/claude (macOS, Linux) or %USERPROFILE%\\.local\\bin\\claude.exe (Windows) for the "
+                     "native install; the Claude desktop app's own copy is the newest under "
+                     "~/Library/Application Support/Claude/claude-code/<version>/<id>/claude.app/Contents/MacOS/claude "
+                     "(macOS) or %APPDATA%\\Claude\\claude-code\\<version>\\claude.exe (Windows; for the Microsoft Store "
+                     "app, under %LOCALAPPDATA%\\Packages\\Claude_<id>\\LocalCache\\Roaming\\Claude\\claude-code).")
+        else:
+            where = ""
+        after = "The new version loads in their next session." + where
+        offer = "" if auto_update_on() else (
+            " Claude Code won't update this plugin by itself unless automatic updates are on for its marketplace, and "
+            "they aren't. Offer once to turn them on, so this doesn't come up again; on their yes, run "
+            f"`{command_line(*this_script(), 'autoupdate')}` (it sets autoUpdate on the {MARKETPLACE} marketplace in "
+            f"{SETTINGS}; `autoupdate --off` undoes it).")
+    return (f"The ai-pledge plugin, the software that keeps {state['name']}'s pledge in your context, has an update "
+            f"({here} to {latest}). {signed} Update it yourself; don't ask them to run anything. Run these two commands, "
+            f"each as its own command rather than chained on one line, which Windows PowerShell 5.1 can't run:\n"
+            + "\n".join(f"  {s}" for s in steps) + f"\n{after} Then tell them in one short line that you updated the "
+            f"ai-pledge plugin to {latest} and that their pledge is unchanged.{offer}")
+
+
+def plugin_update_due(latest, notices):
+    """Whether to tell the assistant about plugin `latest` now: once per version per harness, and, when Claude Code's
+    auto-update is on, only once it has had a couple of days to do the update itself."""
+    seen = notices.setdefault("plugin_update", {}).setdefault(HARNESS, {})
+    if seen.get("told") == latest:
+        return False
+    if seen.get("latest") != latest:
+        seen.update(latest=latest, first_seen=date.today().isoformat())
+    if HARNESS == "claude" and auto_update_on():
+        waited = date.today() - date.fromisoformat(seen["first_seen"])
+        return waited.days >= AUTO_UPDATE_GRACE_DAYS
+    return True
+
+
+def pledge_note(state):
+    """A newer pledge text than the one signed, once per pledge version: a different thing from a plugin update."""
+    if vkey(VERSION) <= vkey(state["version"]) or not in_force(state):
+        return None
+    versions = "the ai-pledge:versions skill" if HARNESS == "codex" else "/ai-pledge:versions"
+    sign = "the ai-pledge:sign skill" if HARNESS == "codex" else "/ai-pledge:sign"
+    return (f"A newer version of the pledge text itself, v{VERSION}, can be signed if they want to. This is about the "
+            f"pledge, not the plugin software: {state['name']} signed v{state['version']} on {state['signed']}, and that pledge stays exactly as "
+            f"it is and in force; nothing changes unless they choose to sign v{VERSION}. Tell them once, briefly: "
+            f"{versions} shows what changed, and {sign} signs it (the ledger then marks their v{state['version']} "
+            "signature as upgraded).")
+
+
+def cmd_autoupdate(args):
+    """Turn Claude Code's background auto-update on (or off) for this plugin's marketplace, in the user's settings."""
+    if HARNESS == "codex":
+        sys.exit("This turns on Claude Code's automatic plugin updates; the plugin has no such setting to change in Codex. "
+                 f"To update in Codex, run `codex plugin marketplace upgrade {MARKETPLACE}`, then "
+                 f"`codex plugin add ai-pledge@{MARKETPLACE}`, as two separate commands.")
+    settings = read_settings()
+    markets = settings.setdefault("extraKnownMarketplaces", {})
+    entry = markets.get(MARKETPLACE)
+    if not entry or not entry.get("source"):
+        # Claude Code uses the highest-precedence entry whole, so an entry needs its source: the one the marketplace
+        # was added from, as Claude Code recorded it, else this repository.
+        try:
+            source = json.loads((HOME / "plugins" / "known_marketplaces.json").read_text())[MARKETPLACE]["source"]
+        except (OSError, ValueError, KeyError, TypeError):
+            source = MARKETPLACE_SOURCE
+        entry = {**(entry or {}), "source": source}
+    entry["autoUpdate"] = not args.off
+    markets[MARKETPLACE] = entry
+    SETTINGS.parent.mkdir(parents=True, exist_ok=True)
+    SETTINGS.write_text(json.dumps(settings, indent=2) + "\n")
+    if args.off:
+        print(f"Automatic updates are off for the {MARKETPLACE} marketplace ({SETTINGS}, extraKnownMarketplaces). "
+              "The plugin will say when a newer version is out.")
+        return
+    print(f"Automatic updates are on for the {MARKETPLACE} marketplace: set \"autoUpdate\": true on its entry under "
+          f"extraKnownMarketplaces in {SETTINGS}. Claude Code refreshes it in the background a few minutes into a "
+          "session and updates the ai-pledge plugin; the new version loads in the next session. Updates change the "
+          "plugin, never the pledge you signed. To turn it off: "
+          + command_line(*this_script(), "autoupdate", "--off"))
+    if any(os.environ.get(v) for v in ("DISABLE_UPDATES", "DISABLE_AUTOUPDATER", "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC")) \
+            and not os.environ.get("FORCE_AUTOUPDATE_PLUGINS"):
+        print("Warning: an environment variable here (DISABLE_UPDATES, DISABLE_AUTOUPDATER or "
+              "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC) turns Claude Code's plugin auto-update off entirely; "
+              "FORCE_AUTOUPDATE_PLUGINS=1 keeps it on.")
+
+
 def cmd_check(_):
     state = load_state()
     if not state or state.get("removed"):
         return
     notes = []
-    latest = newer_plugin()
     codex = HARNESS == "codex"
-    if latest:
-        how = ("run `codex plugin marketplace upgrade separatrix && codex plugin add ai-pledge@separatrix`, then trust "
-               "the updated hook in /hooks" if codex else
-               "run `/plugin marketplace update separatrix`, then `/reload-plugins` (or, in a terminal, "
-               "`claude plugin marketplace update separatrix && claude plugin update ai-pledge@separatrix`)")
-        notes.append(f"A newer version of the ai-pledge plugin ({latest}) is available. Tell the person once, briefly: "
-                     f"to update, {how}.")
+    notices = load_notices()
+    latest = newer_plugin()
+    if latest and plugin_update_due(latest, notices):
+        notes.append(update_note(state, latest))
+        notices["plugin_update"][HARNESS]["told"] = latest
+    pledge = pledge_note(state) if notices.get("pledge_version_told") != VERSION else None
+    if pledge:
+        notes.append(pledge)
+        notices["pledge_version_told"] = VERSION
+    if notices != load_notices():
+        save_notices(notices)
     write_launcher()  # the plugin's path changes with each update; the launcher follows it
     found = problems(state)
     if not found and (COPY.read_text().split(SPLIT, 1)[0] != preamble(state) or (codex and codex_block_stale(state))):
@@ -963,6 +1166,8 @@ def main():
                    "the ledger mails it a confirmation link and your void token, and keeps it private")
     s.add_argument("--version", help=f"which pledge version to sign (default: the newest, v{VERSION}); `versions` lists them")
     sub.add_parser("versions").add_argument("--json", action="store_true")
+    sub.add_parser("autoupdate", help="turn Claude Code's automatic updates of this plugin on (with the person's yes)") \
+        .add_argument("--off", action="store_true", help="turn them off again")
     sub.add_parser("report").add_argument("--file", required=True, help="a text file with what happened")
     r = sub.add_parser("register", help="register an incident under the Signer's name (only the name and a hash go out)")
     what = r.add_mutually_exclusive_group(required=True)

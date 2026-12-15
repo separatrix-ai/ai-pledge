@@ -130,6 +130,9 @@ class Hook(Pledge):
 
     def test_versions_without_incident_process_get_nothing(self):
         self.sign("0.4")
+        first = self.context()   # only the one-time word that a newer pledge text can be signed
+        self.assertNotIn("register", first)
+        self.assertIn("newer version of the pledge text", first)
         self.assertEqual(self.context(), "")
 
     def test_altered_copy_reports_the_problem_instead(self):

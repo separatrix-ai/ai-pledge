@@ -1,5 +1,27 @@
 # Changelog
 
+## 1.3.1 (2026-12-15)
+
+- The update note is given once per newer plugin version, not at every session start while one is out; which
+  versions have been told is kept in `~/.claude/ai-pledge/notices.json`. Found by Jasmine at Compassion ML.
+- It reads as a software update: the plugin has an update, the pledge the person signed (named, with its version)
+  is unchanged, and it's not a new pledge. Assistants had been relaying it as "a new pledge is out". A newer pledge
+  text is its own, separate note, given once per pledge version, saying the signed pledge stays in force unless
+  they choose to sign the new one.
+- The assistant updates the plugin itself instead of asking the person to: two separate commands, never chained
+  with `&&` (Windows PowerShell 5.1 can't run that), and no `/plugin` (the Claude desktop app doesn't have it).
+  When `claude` isn't on the PATH, the note names the Claude Code executable it finds: the native install, or the
+  Claude desktop app's own copy (on Windows `%APPDATA%\Claude\claude-code\<version>\claude.exe`, or the
+  Microsoft Store app's copy under `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming`; on macOS under
+  `~/Library/Application Support/Claude/claude-code/`). In Codex, the same with Codex's two commands. Found by
+  Jasmine at Compassion ML, whose assistant got there by finding the desktop app's claude.exe itself.
+- `pledge.py autoupdate [--off]` turns on Claude Code's background auto-update for the `separatrix` marketplace,
+  by setting `autoUpdate` on its `extraKnownMarketplaces` entry in `~/.claude/settings.json` (Claude Code's
+  documented per-marketplace setting; third-party marketplaces are off by default, and the only other switch is
+  in `/plugin`). `/ai-pledge:permission` and `/ai-pledge:sign` offer it on the person's yes, and so does the update
+  note while it's off. With it on, the note waits two days for Claude Code to update before telling the assistant.
+  `pledge.py status` shows whether it's on. Asked for by Jasmine at Compassion ML.
+
 ## 1.3.0 (2026-12-05)
 
 - Codex support, in the same repository: `codex plugin marketplace add separatrix-ai/ai-pledge && codex plugin add

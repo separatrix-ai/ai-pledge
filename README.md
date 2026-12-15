@@ -33,7 +33,7 @@ codex plugin add ai-pledge@separatrix
 
 Then start a new Codex session and ask it to run the `ai-pledge:review` skill, then `ai-pledge:sign`. The skills are
 the Claude Code commands' counterparts: `review`, `versions`, `sign`, `permission`, `status`, `resolve`, `report` and
-`void`. To update: `codex plugin marketplace upgrade separatrix && codex plugin add ai-pledge@separatrix`.
+`void`. To update, run `codex plugin marketplace upgrade separatrix`, then `codex plugin add ai-pledge@separatrix`.
 
 How it differs from Claude Code, and why:
 
@@ -144,7 +144,7 @@ Your void token is also kept in `~/.claude/ai-pledge/state.json`, readable only 
 - `scripts/pledge.py`: sign, submit, register (and drills), resolve, allow, disallow, status, check (the hook), restore, void, remove. State is in
   `~/.claude/ai-pledge/`. `--harness codex` (before the subcommand) uses Codex's files and wording. `PLEDGE_LEDGER_URL` points it at another ledger for testing, and `PLEDGE_INCIDENT_BASE` points `register` at another incident service.
 - `tests/`: the hook and sign flow through `pledge.py` itself, against a throwaway HOME and a fake ledger
-  (`python3 -m unittest discover tests`); `test_codex.py` for the Codex side.
+  (`python3 -m unittest discover tests`); `test_codex.py` for the Codex side, `test_updates.py` for the update notes.
 - `.codex-plugin/plugin.json`, `codex/skills/`, `codex/hooks.json`: the Codex plugin. Its manifest sets
   `"commands": []`, since Codex would otherwise also turn the Claude Code commands into skills.
 - `CHANGELOG.md`: what changed in each plugin release.
@@ -154,15 +154,29 @@ Your void token is also kept in `~/.claude/ai-pledge/state.json`, readable only 
 The plugin's code is MIT-licensed. The pledge text is a draft by Compassion ML and Separatrix.
 ## Updating
 
-Claude Code doesn't update plugins from this marketplace on its own unless you turn that on. To update now,
-in a session:
+Plugin updates change the software, never the pledge you signed. If you've signed, the plugin checks once a day
+for a newer version; when there is one, it tells your assistant once per version, and the assistant runs the
+update itself:
 
 ```
-/plugin marketplace update separatrix
-/reload-plugins
+claude plugin marketplace update separatrix
+claude plugin update ai-pledge@separatrix
 ```
 
-or in a terminal: `claude plugin marketplace update separatrix && claude plugin update ai-pledge@separatrix`.
-To keep it current automatically: `/plugin` > Marketplaces > `separatrix` > turn on auto-update. If you have
-signed, the plugin also checks once a day and tells you when a newer version is out.
+as two separate commands (Windows PowerShell 5.1 can't run them chained with `&&`). When `claude` isn't on the
+PATH, as in the Claude desktop app, the note names the Claude Code executable it found instead: the native install
+(`~/.local/bin/claude`, or `%USERPROFILE%\.local\bin\claude.exe` on Windows) or the desktop app's own copy
+(`~/Library/Application Support/Claude/claude-code/<version>/<id>/claude.app/Contents/MacOS/claude` on macOS,
+`%APPDATA%\Claude\claude-code\<version>\claude.exe` on Windows, or for the Microsoft Store app the same
+folder under `%LOCALAPPDATA%\Packages\Claude_<id>\LocalCache\Roaming`). The new version loads in the next
+session.
 
+To have Claude Code keep it current by itself: `python3 <plugin>/scripts/pledge.py autoupdate` (the sign and
+permission steps offer it). It sets `"autoUpdate": true` on the `separatrix` entry under `extraKnownMarketplaces`
+in `~/.claude/settings.json`, which is what the auto-update toggle in `/plugin` > Marketplaces does, for setups
+without `/plugin`. Claude Code then refreshes the marketplace in the background a few minutes into a session;
+`autoupdate --off` turns it off. With it on, the plugin's own note waits two days for Claude Code to do the update
+before telling the assistant.
+
+When a newer version of the pledge text itself comes out, that's a separate, once-only note: the pledge you
+signed stays in force, and `/ai-pledge:versions` and `/ai-pledge:sign` are there if you choose to sign the new one.
