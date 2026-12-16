@@ -1,9 +1,11 @@
 {
   "name": "separatrix",
   "owner": { "name": "Separatrix", "url": "https://separatrix.ai" },
+  "description": "Separatrix's plugins: the AI Pledge, a public pledge on the treatment of AI systems.",
   "plugins": [
     {
       "name": "ai-pledge",
+      "displayName": "AI Pledge",
       "source": "./",
       "description": "Review your AI history against the pledge on the treatment of AI systems, sign it, and keep it in your assistants' context."
     }

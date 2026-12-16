@@ -982,11 +982,11 @@ def update_note(state, latest):
             "they aren't. Offer once to turn them on, so this doesn't come up again; on their yes, run "
             f"`{command_line(*this_script(), 'autoupdate')}` (it sets autoUpdate on the {MARKETPLACE} marketplace in "
             f"{SETTINGS}; `autoupdate --off` undoes it).")
-    return (f"The ai-pledge plugin, the software that keeps {state['name']}'s pledge in your context, has an update "
+    return (f"The AI Pledge plugin, the software that keeps {state['name']}'s pledge in your context, has an update "
             f"({here} to {latest}). {signed} Update it yourself; don't ask them to run anything. Run these two commands, "
             f"each as its own command rather than chained on one line, which Windows PowerShell 5.1 can't run:\n"
             + "\n".join(f"  {s}" for s in steps) + f"\n{after} Then tell them in one short line that you updated the "
-            f"ai-pledge plugin to {latest} and that their pledge is unchanged.{offer}")
+            f"AI Pledge plugin to {latest} and that their pledge is unchanged.{offer}")
 
 
 def plugin_update_due(latest, notices):

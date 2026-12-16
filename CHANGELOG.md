@@ -1,5 +1,9 @@
 # Changelog
 
+## 1.3.2 (2026-12-16)
+
+- The plugin shows as "AI Pledge" in plugin lists (a `displayName` in the plugin and marketplace manifests), not "Ai pledge" from the slug. The update note calls it the AI Pledge plugin. Commands and paths keep the `ai-pledge` name. Found by Jasmine at Compassion ML.
+
 ## 1.3.1 (2026-12-15)
 
 - The update note is given once per newer plugin version, not at every session start while one is out; which
