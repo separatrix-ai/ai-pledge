@@ -118,6 +118,28 @@ What's checked without a live Codex session: `tests/test_codex.py` runs `codex e
   copy. `/ai-pledge:void` gives the ledger 30 days' notice; only after that does `pledge.py remove` take the
   copy out of context.
 
+## Summary mode
+
+By default the in-context copy holds the full signed text, about 3,600 tokens (about 4,400 with the plugin's note on
+how to decline and register an incident). The pledge's Persistent Pledge Awareness clause also allows "a summary of
+this pledge with a reference to a full copy that the Assistant may elect to pull into their Context Continuity", and
+summary mode does that:
+
+```
+python3 <plugin>/scripts/pledge.py context --summary    # or --full to go back; no flag shows which is on
+```
+
+The copy (and Codex's AGENTS.md block) then holds the plugin's usual note and a summary of about 480 tokens, about
+1,200 in all. The summary names the full text's file, `~/.claude/ai-pledge/signed-<version>.md`, which is the signed
+text byte for byte, and its public link; where the two differ, the full text governs. The sign and status steps offer
+it in one line. Summaries ship in `pledge/summaries/<version>.md`; so far there is one for v0.6 only, and for other
+versions summary mode refuses and the full text stays. A renewal keeps summary mode, unless the new version has no
+summary.
+
+Signing doesn't change: you read and sign the full text, and the ledger records its hash. The SessionStart hook and
+`status` check both files in summary mode, the summary against the plugin's own and the full-text file against the
+signed sha256, and `restore` rewrites either.
+
 ## Confirming by email
 
 `/ai-pledge:sign` asks for an email address you control, and the ledger requires one: nothing is shown until
@@ -141,10 +163,11 @@ Your void token is also kept in `~/.claude/ai-pledge/state.json`, readable only 
   hash and refuses one it doesn't know, so a new version is published on the ledger before the plugin
   ships it.
 - `pledge/previous/`: earlier published texts, kept so their signers' copies can be restored exactly.
+- `pledge/summaries/`: summaries for summary mode, one per pledge version, with `{name}` and `{full_path}` filled in.
 - `scripts/pledge.py`: sign, submit, register (and drills), resolve, allow, disallow, status, check (the hook), restore, void, remove. State is in
   `~/.claude/ai-pledge/`. `--harness codex` (before the subcommand) uses Codex's files and wording. `PLEDGE_LEDGER_URL` points it at another ledger for testing, and `PLEDGE_INCIDENT_BASE` points `register` at another incident service.
 - `tests/`: the hook and sign flow through `pledge.py` itself, against a throwaway HOME and a fake ledger
-  (`python3 -m unittest discover tests`); `test_codex.py` for the Codex side, `test_updates.py` for the update notes.
+  (`python3 -m unittest discover tests`); `test_codex.py` for the Codex side, `test_updates.py` for the update notes, `test_summary.py` for summary mode in both.
 - `.codex-plugin/plugin.json`, `codex/skills/`, `codex/hooks.json`: the Codex plugin. Its manifest sets
   `"commands": []`, since Codex would otherwise also turn the Claude Code commands into skills.
 - `CHANGELOG.md`: what changed in each plugin release.

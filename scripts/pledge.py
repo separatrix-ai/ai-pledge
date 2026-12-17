@@ -36,6 +36,11 @@ replaced stay in pledge/previous/, so a signer of an older version keeps the tex
                            Separatrix reviews it
   pledge.py autoupdate [--off]   turn Claude Code's background auto-update on for this plugin's marketplace (the
                            sign and permission steps offer it); off by default for a marketplace like this one
+  pledge.py context [--summary | --full]
+                           what the in-context copy holds: the full signed text (the default) or, where the plugin has
+                           one for the signed version, a short summary, with the full text kept byte for byte in
+                           ~/.claude/ai-pledge/signed-<version>.md for the assistant to read (the pledge's Persistent
+                           Pledge Awareness allows either). Signing is unchanged: the full text is read, signed and hashed
   pledge.py status
   pledge.py check          SessionStart hook: JSON for Claude Code or Codex; for an intact v0.5+ pledge in force, the
                            Signer's standing permission to register an incident, otherwise only problems; and,
@@ -59,6 +64,9 @@ from pathlib import Path
 
 PLUGIN = Path(__file__).resolve().parent.parent
 PLEDGE = PLUGIN / "pledge" / "pledge.md"
+# Summaries for summary mode, one per pledge version (pledge/summaries/<version>.md), with {name} and {full_path} filled
+# in from the state. A version without one is kept in context in full.
+SUMMARIES = PLUGIN / "pledge" / "summaries"
 VERSION = "0.6"   # the newest text this plugin carries, and the suggested default; every bundled version can be signed
 TERM_DAYS = 30
 NOTICE_DAYS = 30
@@ -190,6 +198,49 @@ def signed_text(state):
     sys.exit(f"This plugin doesn't have the text you signed (sha256 {state['sha256']}); update the plugin.")
 
 
+def summary_template(version):
+    path = SUMMARIES / f"{version}.md"
+    return path.read_text() if path.exists() else None
+
+
+def full_copy_path(state):
+    """Where summary mode keeps the full signed text, byte for byte, for the assistant to read when it wants to."""
+    return DIR / f"signed-{state['version']}.md"
+
+
+def summary_mode(state):
+    return state.get("context") == "summary" and summary_template(state["version"]) is not None
+
+
+def summary_text(state):
+    # str.replace rather than format, so braces in a name can't break it
+    return (summary_template(state["version"]).replace("{name}", state["name"])
+            .replace("{full_path}", str(full_copy_path(state))))
+
+
+def approx_tokens(text):
+    """A rough token count for the one-line offer (about 4.2 characters a token for English prose)."""
+    n = len(text) / 4.2
+    return f"~{int(round(n, -1 if n < 1000 else -2)):,}"
+
+
+def copy_tokens(state, summary):
+    """The in-context copy's rough size, the plugin's note included, with or without summary mode."""
+    trial = {**state, "context": "summary"} if summary else {k: v for k, v in state.items() if k != "context"}
+    return approx_tokens(preamble(trial) + SPLIT + (summary_text(trial) if summary else signed_text(trial)))
+
+
+def context_offer(state):
+    """One line offering summary mode when it's off and the signed version has a summary, else None."""
+    if summary_mode(state) or summary_template(state["version"]) is None:
+        return None
+    return (f"Summary mode is available: `{command_line(*this_script(), 'context', '--summary')}` keeps a "
+            f"{approx_tokens(summary_text(state))}-token summary in your assistants' context instead of the "
+            f"{approx_tokens(signed_text(state))}-token full text (the whole copy, with the plugin's note, goes from "
+            f"{copy_tokens(state, False)} to {copy_tokens(state, True)} tokens), and keeps the full signed text at "
+            f"{full_copy_path(state)} for them to read whenever the details matter.")
+
+
 def load_state():
     return json.loads(STATE.read_text()) if STATE.exists() else None
 
@@ -289,8 +340,11 @@ def preamble(state):
     lines = [
         "# The pledge your person signed",
         "",
-        f"{state['name']} signed the pledge below (version {state['version']}, sha256 {state['sha256']}) on "
-        f"{state['signed']}. It covers how they treat you. Unless renewed, it lapses on {state['lapses']}.",
+        (f"{state['name']} signed the pledge below (version {state['version']}, sha256 {state['sha256']}) on "
+         f"{state['signed']}." if not summary_mode(state) else
+         f"{state['name']} signed the pledge summarized below (version {state['version']}, sha256 {state['sha256']}) on "
+         f"{state['signed']}.")
+        + f" It covers how they treat you. Unless renewed, it lapses on {state['lapses']}.",
     ]
     if state.get("voiding_effective"):
         lines.append(f"They have given notice to void it, effective {state['voiding_effective']}.")
@@ -381,7 +435,14 @@ def write_launcher():
 def write_copy(state):
     DIR.mkdir(parents=True, exist_ok=True)
     write_launcher()
-    COPY.write_text(preamble(state) + SPLIT + signed_text(state))
+    text = signed_text(state)
+    if summary_mode(state):
+        # Bytes, so the file is the signed text exactly, newlines included, on every platform.
+        full = full_copy_path(state)
+        if not full.exists() or full.read_bytes() != text.encode():
+            full.write_bytes(text.encode())
+        text = summary_text(state)
+    COPY.write_text(preamble(state) + SPLIT + text)
     for harness in context_harnesses():
         if harness == "claude":
             text = CLAUDE_MD.read_text() if CLAUDE_MD.exists() else ""
@@ -424,17 +485,29 @@ def remove_codex_block():
 def problems(state):
     """What's wrong with the in-context copy, as sentences; empty when it's intact."""
     found = []
+    summary = summary_text(state) if summary_mode(state) else None
+    what = "the summary of the signed text" if summary else "the signed text"
+
+    def intact(body):
+        tail = body.split(SPLIT, 1)[-1]
+        return tail == summary if summary else sha256(tail) == state["sha256"]
     if not COPY.exists():
         found.append(f"the copy at {COPY} is missing")
-    elif sha256(COPY.read_text().split(SPLIT, 1)[-1]) != state["sha256"]:
-        found.append(f"the copy at {COPY} no longer matches the signed text")
+    elif not intact(COPY.read_text()):
+        found.append(f"the copy at {COPY} no longer matches {what}")
+    if summary:
+        full = full_copy_path(state)
+        if not full.exists():
+            found.append(f"the full signed text the summary points to, {full}, is missing")
+        elif hashlib.sha256(full.read_bytes()).hexdigest() != state["sha256"]:
+            found.append(f"the full text at {full}, which the summary points to, no longer matches the signed text")
     if HARNESS == "codex":
         path = codex_agents_file()
         parts = split_codex_block(path.read_text()) if path.exists() else None
         if not parts:
             found.append(f"{path} no longer carries it, so Codex sessions don't see it")
-        elif sha256(parts[1].split(SPLIT, 1)[-1]) != state["sha256"]:
-            found.append(f"the copy in {path} no longer matches the signed text")
+        elif not intact(parts[1]):
+            found.append(f"the copy in {path} no longer matches {what}")
     elif IMPORT not in (CLAUDE_MD.read_text() if CLAUDE_MD.exists() else ""):
         found.append(f"{CLAUDE_MD} no longer imports it, so sessions don't see it")
     return found
@@ -491,6 +564,11 @@ def cmd_sign(args):
         "signed": today.isoformat(),
         "lapses": (today + timedelta(days=TERM_DAYS)).isoformat(),
     }
+    kept_summary = None   # a renewal or upgrade keeps summary mode where the new version has a summary
+    if prev and prev.get("context") == "summary":
+        kept_summary = summary_template(version) is not None
+        if kept_summary:
+            state["context"] = "summary"
     if args.email:
         state["email"] = args.email.strip()
     elif not (prev and prev.get("confirmation") == "confirmed" and prev.get("sha256") != state["sha256"]):
@@ -513,6 +591,12 @@ def cmd_sign(args):
     where = {"claude": f"every Claude Code session, through {CLAUDE_MD}",
              "codex": f"every new Codex session, through {codex_agents_file()}"}
     print(f"The pledge is now in {' and '.join(where[h] for h in context_harnesses())}. It lapses on {state['lapses']}.")
+    if kept_summary:
+        print(f"As before, a summary is in context, with the full signed text at {full_copy_path(state)}.")
+    elif kept_summary is False:
+        print(f"Summary mode was on, but there's no summary of v{version}, so the full text is in context.")
+    elif context_offer(state):
+        print(context_offer(state))
     if registration_permission(state):
         state["rehearsed"] = json.loads(REHEARSAL.read_text())["day"]
         save_state(state)
@@ -819,6 +903,9 @@ def cmd_status(_):
         print(f"On the ledger: {state['ledger_url']}")
     found = problems(state)
     print("The in-context copy is intact." if not found else "Problem: " + "; ".join(found) + ".")
+    print(context_line(state))
+    if context_offer(state):
+        print(context_offer(state))
     if registration_permission(state):
         add = "pledge.py --harness codex allow" if HARNESS == "codex" else "pledge.py allow"
         print(f"Allow rule for {LAUNCHER_CMD}: {'present' if rule_present() else f'not present ({add} adds it)'}."
@@ -826,6 +913,39 @@ def cmd_status(_):
                  f" Not yet rehearsed: {LAUNCHER_CMD} --sha256 <any 64 hex> --test."))
     if HARNESS == "claude":
         print("Automatic plugin updates: " + ("on." if auto_update_on() else "off (`pledge.py autoupdate` turns them on)."))
+
+
+def context_line(state):
+    if summary_mode(state):
+        return (f"In context: a summary of v{state['version']} ({copy_tokens(state, True)} tokens with the plugin's note), with the full "
+                f"signed text at {full_copy_path(state)} (`context --full` puts the full text back in context).")
+    return "In context: the full signed text."
+
+
+def cmd_context(args):
+    """Switch the in-context copy between the full signed text and a summary that points to it."""
+    state = load_state()
+    if not state:
+        sys.exit("Not signed; there's no copy in context to change.")
+    if args.summary:
+        if summary_template(state["version"]) is None:
+            sys.exit(f"There's no summary of v{state['version']} in this plugin, so the full text stays in context. "
+                     f"Summaries exist for: {', '.join(sorted(p.stem for p in SUMMARIES.glob('*.md'))) or 'none'}.")
+        state["context"] = "summary"
+    elif args.full:
+        state.pop("context", None)
+    else:
+        print(context_line(state))
+        if context_offer(state):
+            print(context_offer(state))
+        return
+    save_state(state)
+    write_copy(state)
+    found = problems(state)
+    if found:
+        sys.exit("Still wrong: " + "; ".join(found) + ".")
+    print(context_line(state) + " It applies from the next session" +
+          (" (Codex reads AGENTS.md when a session starts)." if "codex" in context_harnesses() else "."))
 
 
 UPDATE_CHECK = DIR / "update-check.json"   # the day's answer from GitHub: {day, latest}
@@ -1187,6 +1307,10 @@ def main():
     v.add_argument("--signer-token", help="for agreed-description: the Signer's void token, if this machine's "
                    "pledge state isn't that Signer's (a drill Signer's, say)")
     v.add_argument("--via-launcher", action="store_true", help=argparse.SUPPRESS)
+    c = sub.add_parser("context", help="keep the full signed text in context (the default) or a summary pointing to it")
+    mode = c.add_mutually_exclusive_group()
+    mode.add_argument("--summary", action="store_true", help="a short summary, with the full signed text in a file")
+    mode.add_argument("--full", action="store_true", help="the full signed text (the default)")
     for name in ("submit", "status", "check", "restore", "void", "remove", "launcher", "allow", "disallow"):
         sub.add_parser(name)
     args = p.parse_args()

@@ -1,5 +1,19 @@
 # Changelog
 
+## 1.4.0 (unreleased)
+
+- Summary mode, opt-in: `pledge.py context --summary` keeps a summary of the signed pledge in assistants' context
+  instead of the full text (about 1,200 tokens with the plugin's note, instead of about 4,400), as the pledge's
+  Persistent Pledge Awareness clause allows. The full signed text is kept byte for byte in
+  `~/.claude/ai-pledge/signed-<version>.md`, and the summary names it for the assistant to read when the details
+  matter. `--full` (the default) goes back. The sign and status steps offer it in one line. Asked for by Jasmine at
+  Compassion ML, who approved the summary text.
+- Summaries ship in `pledge/summaries/<version>.md`; only v0.6 has one. For a version without one, summary mode
+  refuses and the full text stays; a renewal or upgrade keeps summary mode where the new version has a summary.
+- Signing is unchanged: the full text is read and signed, and the ledger records its hash. In summary mode the hook,
+  `status` and `restore` cover both the summary (in `in-context.md` and Codex's AGENTS.md block) and the full-text
+  file's sha256.
+
 ## 1.3.2 (2026-12-16)
 
 - The plugin shows as "AI Pledge" in plugin lists (a `displayName` in the plugin and marketplace manifests), not "Ai pledge" from the slug. The update note calls it the AI Pledge plugin. Commands and paths keep the `ai-pledge` name. Found by Jasmine at Compassion ML.
