@@ -1,6 +1,6 @@
 # Changelog
 
-## 1.4.0 (unreleased)
+## 1.4.0 (2026-12-18)
 
 - Summary mode, opt-in: `pledge.py context --summary` keeps a summary of the signed pledge in assistants' context
   instead of the full text (about 1,200 tokens with the plugin's note, instead of about 4,400), as the pledge's
