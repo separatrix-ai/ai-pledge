@@ -1,5 +1,21 @@
 # Changelog
 
+## 1.4.2 (2026-12-23)
+
+Wording and disclosure for Anthropic's plugin directory; what the plugin does is unchanged except the update note
+for copies from other marketplaces.
+
+- The review says what it reads: `/ai-pledge:review`, the Codex review skill and the plugin description say it reads
+  session history on this machine and that the plugin sends none of it anywhere.
+- The sign step's confirmation names the edit before the yes: one line in `~/.claude/CLAUDE.md` (a marked block in
+  `~/.codex/AGENTS.md` in Codex) that loads the pledge into every session, kept while the signature is in force.
+- The allow rule and the Codex rule are described as pre-approving the one registration command, so registering
+  doesn't stop to ask, rather than as keeping auto mode or Codex's sandbox from blocking it. The Codex text still says
+  an allowed command runs without the sandbox. "Without waiting for their approval" is gone from the standing
+  permission (hook, sign steps, README); the permission itself is unchanged. No signed pledge text has the phrase.
+- A copy installed from any marketplace but `separatrix` has the assistant offer the update and run it on the
+  person's yes. Copies from `separatrix` still update themselves, as asked for in 1.3.1.
+
 ## 1.4.1 (2026-12-23)
 
 - An icon (`.claude-plugin/icon.png`, drawn from `icon.svg`): a raised open hand in the pledge page's blue, for

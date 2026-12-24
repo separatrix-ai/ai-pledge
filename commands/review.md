@@ -1,5 +1,5 @@
 ---
-description: Review your AI history for conflicts with the pledge before signing
+description: Review your AI history for conflicts with the pledge before signing. Reads your Claude Code (and Codex) session history on this machine; the plugin sends none of it anywhere, and the report stays on your machine
 argument-hint: "[days of history, default 90]"
 ---
 

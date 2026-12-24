@@ -47,8 +47,9 @@ How it differs from Claude Code, and why:
   session start.
 - **A Codex rule instead of an allow rule.** `ai-pledge:permission` (and the sign skill) writes one prefix rule to
   `~/.codex/rules/ai-pledge.rules` on the Signer's yes: `pattern = ["<home>/.claude/ai-pledge/register"]`,
-  `decision = "allow"`. Codex runs an allowed command outside its sandbox without asking, which also lets it reach
-  agents.separatrix.ai when the sandbox's network is off (the default), so the plugin doesn't touch
+  `decision = "allow"`. It pre-approves that one command, so registering doesn't stop to ask. Like any command a
+  Codex rule allows, it runs without the sandbox, which also lets it reach agents.separatrix.ai when the sandbox's
+  network is off (the default), so the plugin doesn't touch
   `sandbox_workspace_write.network_access`. Codex matches a rule against the command's exact words and won't match
   `~` or `$HOME`, so in Codex the launcher is run by its absolute path, as its own command; the copy in context says
   so. Rules load at session start, so the rehearsal before signing runs with a one-time approval.
@@ -82,18 +83,18 @@ What's checked without a live Codex session: `tests/test_codex.py` runs `codex e
   you. You and it work toward a resolution (the matching incident-resolution address); an incident
   unresolved after 14 days starts your withdrawal from the ledger. The copy in their context says how.
   Signing gives your assistants explicit, standing permission to register an incident under your name:
-  it tells you what happened and why, then registers it without waiting for your approval, and the plugin tells them so at the start of
+  it tells you what happened and why, then registers it, and the plugin tells them so at the start of
   every session while your pledge is in force. Without that, an assistant's ordinary caution about sending your
   name to an outside service would have it stop and ask you at exactly the moment you disagree.
   Signers of v0.3 and v0.4 keep the instructions their version agreed to.
-- **Make sure registering can't be blocked.** Assistants register through one command,
-  `~/.claude/ai-pledge/register`, which sends only your name and the hash. Claude Code asks before running a
-  command that sends your name to an outside service, and in auto mode its safety check can block it even after
-  you've said yes in the conversation. So before anything is signed, `/ai-pledge:sign` (or `/ai-pledge:permission`
-  any time) shows you one allow rule, `Bash(~/.claude/ai-pledge/register:*)` (plus the same path spelled out), adds
-  it to `~/.claude/settings.json` on your yes, and rehearses a registration through that same command. You can
-  decline the rule and still sign, but then auto mode can block registration and the incident process may not
-  work for you. The signature goes to the ledger only after the rehearsal succeeds; if it fails, nothing is signed.
+- **Pre-approve the one registration command.** Assistants register through one command,
+  `~/.claude/ai-pledge/register`, which sends only your name and the hash. Without a rule for it, Claude Code asks
+  before each registration, since it sends your name to an outside service, and in auto mode a registration may not
+  go through even after you've said yes in the conversation. So before anything is signed, `/ai-pledge:sign` (or
+  `/ai-pledge:permission` any time) shows you one allow rule, `Bash(~/.claude/ai-pledge/register:*)` (plus the same
+  path spelled out), which pre-approves that one command so registering doesn't stop to ask. It adds the rule to
+  `~/.claude/settings.json` on your yes, and rehearses a registration through that same command. You can decline the
+  rule and still sign, but then registering stops to ask each time and the incident process may not work for you. The signature goes to the ledger only after the rehearsal succeeds; if it fails, nothing is signed.
   `python3 <plugin>/scripts/pledge.py disallow` takes the rule out again.
 - **Rehearse.** `~/.claude/ai-pledge/register --sha256 <64 hex> --test` (before signing, add `--name "<name>" --version <v>`), or a POST of the same JSON to
   `https://agents.separatrix.ai/pledge/<version>/incident-registration/test`, is checked exactly like a real
@@ -197,8 +198,8 @@ The plugin's code is MIT-licensed. The pledge text is a draft by Compassion ML a
 ## Updating
 
 Plugin updates change the software, never the pledge you signed. If you've signed, the plugin checks once a day
-for a newer version; when there is one, it tells your assistant once per version, and the assistant runs the
-update itself:
+for a newer version; when there is one, it tells your assistant once per version, and for a copy installed from the
+`separatrix` marketplace the assistant runs the update itself:
 
 ```
 claude plugin marketplace update separatrix
@@ -222,7 +223,8 @@ before telling the assistant.
 
 If you installed the plugin from another marketplace, such as Anthropic's plugin directory, the update note and
 `autoupdate` name that marketplace instead of `separatrix`, and for the official marketplaces, whose auto-update is on
-by default, `autoupdate` has nothing to change.
+by default, `autoupdate` has nothing to change. A copy from any marketplace but `separatrix` doesn't update itself:
+the note has your assistant offer the update, and it runs the commands on your yes.
 
 When a newer version of the pledge text itself comes out, that's a separate, once-only note: the pledge you
 signed stays in force, and `/ai-pledge:versions` and `/ai-pledge:sign` are there if you choose to sign the new one.

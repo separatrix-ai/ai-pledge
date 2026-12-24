@@ -1,6 +1,6 @@
 ---
 name: review
-description: Review the person's Codex and Claude Code history for conflicts with the pledge on the treatment of AI systems, before they sign it
+description: Review the person's Codex and Claude Code history for conflicts with the pledge on the treatment of AI systems, before they sign it. Reads their session history on this machine; the plugin sends none of it anywhere, and the report stays on their machine
 ---
 
 `<plugin>` below is this plugin's root, three directories above this SKILL.md (the directory holding `scripts/pledge.py` and `pledge/`); use its absolute path.

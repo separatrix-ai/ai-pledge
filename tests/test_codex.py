@@ -120,7 +120,7 @@ class Codex(Pledge):
         self.assertNotIn("Warning", self.sign("0.6").stdout)
         self.run_pledge("disallow")
         self.assertFalse(rules.exists())
-        self.assertIn("Without the rule, registering an incident has to run outside Codex's sandbox", self.sign("0.6").stdout)
+        self.assertIn("Without the rule, the registration command isn't pre-approved", self.sign("0.6").stdout)
 
     def test_claude_codes_settings_are_left_alone(self):
         self.sign("0.6")

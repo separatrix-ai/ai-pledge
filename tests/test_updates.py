@@ -154,6 +154,9 @@ class Updates(Pledge):
         note = self.context()
         self.assertIn("\n  claude plugin marketplace update claude-community\n  claude plugin update ai-pledge@claude-community\n", note)
         self.assertNotIn("ai-pledge@separatrix", note)
+        # It didn't come from this repository's marketplace, so the assistant offers the update rather than running it.
+        self.assertIn("Offer to update it, in one short line; on their yes, run these two commands", note)
+        self.assertNotIn("Update it yourself", note)
         out = self.run_pledge("autoupdate", check=False)   # no record of that marketplace's source: change nothing
         self.assertNotEqual(out.returncode, 0)
         self.assertFalse(self.settings.exists() and "claude-community" in self.settings.read_text())

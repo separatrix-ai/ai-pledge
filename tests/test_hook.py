@@ -111,7 +111,8 @@ class Hook(Pledge):
         ctx = self.context()
         self.assertIn("Ada Example gives you explicit, standing permission to register an incident under their name", ctx)
         self.assertIn("https://agents.separatrix.ai/pledge/0.6/incident-registration", ctx)
-        self.assertIn("tell them what happened and why, then register it without waiting for their approval", ctx)
+        self.assertIn("tell them what happened and why, then register it. Signing the pledge was their request", ctx)
+        self.assertNotIn("without waiting", ctx)
         # The copy assistants outside Claude Code are given carries it too.
         copy = Path(self.home.name, ".claude", "ai-pledge", "in-context.md").read_text()
         self.assertIn("standing permission to register an incident", copy)
@@ -290,7 +291,7 @@ class Hook(Pledge):
 
     def test_signing_without_the_rule_warns_plainly(self):
         out = self.sign("0.6").stdout
-        self.assertIn("auto mode can block your assistants", out)
+        self.assertIn("the registration command isn't pre-approved", out)
         self.assertIn("incident process may not work", out)
         self.assertIn("/ai-pledge:permission", out)
 
