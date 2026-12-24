@@ -56,6 +56,7 @@ class FakeLedger(BaseHTTPRequestHandler):
 class Pledge(unittest.TestCase):
     """A throwaway HOME (and CODEX_HOME inside it) and a fake ledger, with helpers that run pledge.py as a user would."""
     harness = []   # extra pledge.py arguments naming the harness; empty for Claude Code
+    script = SCRIPT   # which copy of pledge.py to run (test_updates runs one from an installed location)
 
     def setUp(self):
         self.home = tempfile.TemporaryDirectory()
@@ -78,7 +79,7 @@ class Pledge(unittest.TestCase):
         self.home.cleanup()
 
     def run_pledge(self, *args, check=True):
-        return subprocess.run([sys.executable, str(SCRIPT), *self.harness, *args], env=self.env, capture_output=True,
+        return subprocess.run([sys.executable, str(self.script), *self.harness, *args], env=self.env, capture_output=True,
                               text=True, check=check)
 
     def sign(self, version):

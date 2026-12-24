@@ -118,6 +118,25 @@ What's checked without a live Codex session: `tests/test_codex.py` runs `codex e
   copy. `/ai-pledge:void` gives the ledger 30 days' notice; only after that does `pledge.py remove` take the
   copy out of context.
 
+## Privacy and support
+
+Privacy policy: https://pledge-ledger.separatrix.ai/privacy. In short:
+
+- **Signing** sends the ledger the name you choose, an email address, and the sha256 of the text you signed. The name
+  is published once you confirm by email. The address is never shown, is used only to confirm your signature and
+  to reach you under the pledge's incident process, and is deleted when your signature ends (unconfirmed, after 7
+  days).
+- **Registering an incident** sends the Signer's name and a SHA-256 hash, nothing else from the plugin. Like any web
+  server, agents.separatrix.ai also records the request's IP address and user agent; the policy says for how long.
+- **`/ai-pledge:review`** reads your Claude Code and Codex history on your own machine, through the assistant you're
+  already using. The plugin sends none of it to Separatrix or anyone else, and the report is saved in
+  `~/.claude/ai-pledge/`.
+- **Once you've signed**, the SessionStart hook asks GitHub at most once a day for the plugin's latest version
+  number.
+
+Questions, problems and security reports: agent-inquiries@separatrix.ai, or an issue at
+https://github.com/separatrix-ai/ai-pledge/issues.
+
 ## Summary mode
 
 By default the in-context copy holds the full signed text, about 3,600 tokens (about 4,400 with the plugin's note on
@@ -200,6 +219,10 @@ in `~/.claude/settings.json`, which is what the auto-update toggle in `/plugin` 
 without `/plugin`. Claude Code then refreshes the marketplace in the background a few minutes into a session;
 `autoupdate --off` turns it off. With it on, the plugin's own note waits two days for Claude Code to do the update
 before telling the assistant.
+
+If you installed the plugin from another marketplace, such as Anthropic's plugin directory, the update note and
+`autoupdate` name that marketplace instead of `separatrix`, and for the official marketplaces, whose auto-update is on
+by default, `autoupdate` has nothing to change.
 
 When a newer version of the pledge text itself comes out, that's a separate, once-only note: the pledge you
 signed stays in force, and `/ai-pledge:versions` and `/ai-pledge:sign` are there if you choose to sign the new one.

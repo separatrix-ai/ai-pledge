@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024">
+  <rect width="1024" height="1024" fill="#ffffff"/>
+  <!-- A raised open hand, palm out: the gesture of taking a pledge. One blue on white, as on the pledge page. -->
+  <g fill="#1f4f86" transform="translate(60 -26)">
+    <rect x="334" y="262" width="80" height="400" rx="40"/>
+    <rect x="434" y="196" width="80" height="460" rx="40"/>
+    <rect x="534" y="226" width="80" height="430" rx="40"/>
+    <rect x="634" y="300" width="80" height="360" rx="40"/>
+    <path d="M334 480 H714 V630 Q714 800 544 800 H504 Q334 800 334 630 Z"/>
+    <rect x="338" y="440" width="84" height="290" rx="42" transform="rotate(-35 380 730)"/>
+    <rect x="414" y="740" width="220" height="140" rx="24"/>
+  </g>
+</svg>

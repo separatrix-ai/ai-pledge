@@ -951,8 +951,27 @@ def cmd_context(args):
 UPDATE_CHECK = DIR / "update-check.json"   # the day's answer from GitHub: {day, latest}
 NOTICES = DIR / "notices.json"            # which notices have been given, so each is given once (see cmd_check)
 REMOTE_MANIFEST = "https://raw.githubusercontent.com/separatrix-ai/ai-pledge/HEAD/.claude-plugin/plugin.json"
-MARKETPLACE = "separatrix"
+HOME_MARKETPLACE = "separatrix"   # this repository's own marketplace (.claude-plugin/marketplace.json)
 MARKETPLACE_SOURCE = {"source": "github", "repo": "separatrix-ai/ai-pledge"}
+
+
+def installed_marketplace():
+    """The marketplace this copy was installed from. Claude Code keeps an installed plugin at
+    ~/.claude/plugins/cache/<marketplace>/<plugin>/<version>/, so the path names it. The plugin can come from a
+    marketplace other than this repository's (Anthropic's plugin directory, say), and the update note and `autoupdate`
+    must name the one it came from. Anywhere else (a clone, --plugin-dir, the tests) it's this repository's own."""
+    if PLUGIN.parent.parent.parent.name == "cache" and PLUGIN.parent.parent.name:
+        return PLUGIN.parent.parent.name
+    return HOME_MARKETPLACE
+
+
+MARKETPLACE = installed_marketplace()
+# Marketplaces whose background auto-update is on unless the person turns it off: the official names, except
+# knowledge-work-plugins and first-party-plugins (code.claude.com/docs/en/discover-plugins, "Keep plugins updated").
+# Every other marketplace, this repository's included, is off by default.
+AUTO_UPDATE_BY_DEFAULT = {"claude-plugins-official", "claude-code-marketplace", "claude-code-plugins",
+                          "anthropic-marketplace", "anthropic-plugins", "agent-skills", "anthropic-agent-skills",
+                          "life-sciences", "claude-for-legal"}
 # With Claude Code's background auto-update on, it updates the plugin within about ten minutes of a session's first
 # message; the update note waits this long for it before telling anyone.
 AUTO_UPDATE_GRACE_DAYS = 2
@@ -1017,7 +1036,7 @@ def auto_update_on():
                 return bool(entry["autoUpdate"])
         except (OSError, ValueError, AttributeError):
             pass
-    return False
+    return MARKETPLACE in AUTO_UPDATE_BY_DEFAULT
 
 
 def version_dir_key(p, root):
@@ -1074,8 +1093,8 @@ def update_note(state, latest):
               "this is not a new pledge or a new pledge version, so don't describe it as one.")
     if HARNESS == "codex":
         codex = "codex"
-        steps = [command_line(codex, "plugin", "marketplace", "upgrade", MARKETPLACE),
-                 command_line(codex, "plugin", "add", f"ai-pledge@{MARKETPLACE}")]
+        steps = [command_line(codex, "plugin", "marketplace", "upgrade", HOME_MARKETPLACE),   # Codex installs only from it
+                 command_line(codex, "plugin", "add", f"ai-pledge@{HOME_MARKETPLACE}")]
         after = ("Codex runs a plugin's hook only after it's trusted, and asks again after each update, so tell them that in "
                  "their next Codex session they trust ai-pledge's updated hook in /hooks.")
         offer = ""
@@ -1140,8 +1159,12 @@ def cmd_autoupdate(args):
     """Turn Claude Code's background auto-update on (or off) for this plugin's marketplace, in the user's settings."""
     if HARNESS == "codex":
         sys.exit("This turns on Claude Code's automatic plugin updates; the plugin has no such setting to change in Codex. "
-                 f"To update in Codex, run `codex plugin marketplace upgrade {MARKETPLACE}`, then "
-                 f"`codex plugin add ai-pledge@{MARKETPLACE}`, as two separate commands.")
+                 f"To update in Codex, run `codex plugin marketplace upgrade {HOME_MARKETPLACE}`, then "
+                 f"`codex plugin add ai-pledge@{HOME_MARKETPLACE}`, as two separate commands.")
+    if not args.off and MARKETPLACE != HOME_MARKETPLACE and auto_update_on():
+        print(f"Automatic updates are already on for the {MARKETPLACE} marketplace this copy came from (Claude Code's "
+              "default for it), so nothing was changed. Updates change the plugin, never the pledge you signed.")
+        return
     settings = read_settings()
     markets = settings.setdefault("extraKnownMarketplaces", {})
     entry = markets.get(MARKETPLACE)
@@ -1151,6 +1174,11 @@ def cmd_autoupdate(args):
         try:
             source = json.loads((HOME / "plugins" / "known_marketplaces.json").read_text())[MARKETPLACE]["source"]
         except (OSError, ValueError, KeyError, TypeError):
+            if MARKETPLACE != HOME_MARKETPLACE:
+                # Never write this repository's source under another marketplace's name.
+                sys.exit(f"This copy came from the {MARKETPLACE} marketplace, and Claude Code has no record of where "
+                         f"that marketplace comes from, so nothing was changed. Turn its auto-update on in /plugin > "
+                         "Marketplaces instead.")
             source = MARKETPLACE_SOURCE
         entry = {**(entry or {}), "source": source}
     entry["autoUpdate"] = not args.off

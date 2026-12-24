@@ -1,5 +1,15 @@
 # Changelog
 
+## 1.4.1 (2026-12-23)
+
+- An icon (`.claude-plugin/icon.png`, drawn from `icon.svg`): a raised open hand in the pledge page's blue, for
+  Anthropic's plugin directory, which CaML asked to have the plugin listed in.
+- The update note and `autoupdate` name the marketplace this copy was installed from (from its install path under
+  `~/.claude/plugins/cache/`), not always `separatrix`, so a copy installed from the directory is told the right
+  commands and `autoupdate` never writes this repository's source under another marketplace's name. Copies from an
+  official marketplace count as auto-updated, Claude Code's default for those.
+- README: a privacy and support section, linking the privacy policy at https://pledge-ledger.separatrix.ai/privacy.
+
 ## 1.4.0 (2026-12-18)
 
 - Summary mode, opt-in: `pledge.py context --summary` keeps a summary of the signed pledge in assistants' context

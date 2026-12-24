@@ -138,6 +138,35 @@ class Updates(Pledge):
         self.assertEqual(json.loads(self.settings.read_text())["extraKnownMarketplaces"]["separatrix"]["source"],
                          {"source": "github", "repo": "separatrix-ai/ai-pledge"})
 
+    def installed_from(self, marketplace):
+        """Run a copy of the plugin from where Claude Code keeps one installed from `marketplace`."""
+        import shutil
+        root = Path(__file__).resolve().parent.parent
+        dest = Path(self.home.name, ".claude", "plugins", "cache", marketplace, "ai-pledge", "1.4.1")
+        shutil.copytree(root, dest, ignore=shutil.ignore_patterns(".git", "tests", "__pycache__", ".pytest_cache"))
+        self.script = dest / "scripts" / "pledge.py"
+
+    def test_a_copy_from_another_marketplace_names_that_one(self):
+        # Listed in Anthropic's plugin directory, the plugin can be installed from a marketplace other than separatrix.
+        self.installed_from("claude-community")
+        self.sign("0.6")
+        self.published("9.9.9")
+        note = self.context()
+        self.assertIn("\n  claude plugin marketplace update claude-community\n  claude plugin update ai-pledge@claude-community\n", note)
+        self.assertNotIn("ai-pledge@separatrix", note)
+        out = self.run_pledge("autoupdate", check=False)   # no record of that marketplace's source: change nothing
+        self.assertNotEqual(out.returncode, 0)
+        self.assertFalse(self.settings.exists() and "claude-community" in self.settings.read_text())
+
+    def test_an_official_marketplace_copy_is_already_auto_updated(self):
+        self.installed_from("claude-plugins-official")
+        self.sign("0.6")
+        self.assertIn("Automatic plugin updates: on.", self.run_pledge("status").stdout)
+        self.published("9.9.9")
+        self.assertNotIn("9.9.9", self.context())   # Claude Code gets its couple of days to update it
+        self.assertIn("already on", self.run_pledge("autoupdate").stdout)
+        self.assertFalse(self.settings.exists() and "extraKnownMarketplaces" in self.settings.read_text())
+
     def test_a_newer_pledge_text_is_its_own_note_told_once(self):
         self.sign("0.5")
         note = self.context()
@@ -182,6 +211,8 @@ class CodexUpdates(Updates):
     test_autoupdate_sets_the_marketplace_entry_and_keeps_the_rest = None
     test_autoupdate_keeps_an_existing_entrys_source = None
     test_autoupdate_without_any_record_uses_this_repository = None
+    test_a_copy_from_another_marketplace_names_that_one = None   # Anthropic's directory lists it for Claude Code only
+    test_an_official_marketplace_copy_is_already_auto_updated = None
 
 
 if __name__ == "__main__":
