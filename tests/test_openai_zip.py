@@ -68,6 +68,7 @@ class Built(unittest.TestCase):
         self.assertEqual(i["category"], "Productivity")
         self.assertEqual(i["privacyPolicyURL"], "https://pledge-ledger.separatrix.ai/privacy")
         self.assertEqual(i["websiteURL"], "https://separatrix.ai/pledge/")
+        self.assertEqual(i["supportURL"], "https://github.com/separatrix-ai/ai-pledge/issues")
         self.assertEqual(self.manifest()["author"]["email"], "agent-inquiries@separatrix.ai")
         self.assertLessEqual(len(i["shortDescription"]), 30)
         self.assertLessEqual(len(i["longDescription"]), 4000)

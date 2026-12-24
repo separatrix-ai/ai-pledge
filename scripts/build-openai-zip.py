@@ -52,12 +52,13 @@ INTERFACE = {
         "read on your machine; the plugin sends none of it anywhere, and the report stays on your machine.\n"
         "- Sign: pick a version, rehearse the incident-registration path, and sign on Separatrix's public ledger "
         "(pledge-ledger.separatrix.ai) with your name and an email address, which the ledger keeps private. You're "
-        "listed once you confirm by email.\n"
+        "listed once you confirm by email. Signatures last 30 days during the pilot.\n"
         "- Keep it in context: signing writes the signed text into a marked block in ~/.codex/AGENTS.md, so every new "
         "Codex session carries it. Status checks on demand that the copy is intact and when the pledge lapses, and "
         "restores it if it isn't.\n"
         "- Incidents: with your yes, one narrow Codex rule pre-approves a single command your assistants can use to "
-        "register an incident under the pledge; only your name as signed and a SHA-256 hash are sent. Skills also "
+        "register an incident under the pledge, after telling you first; only your name as signed and a SHA-256 hash "
+        "are sent. Skills also "
         "cover resolving a registration, reporting your own violation, listing versions, and voiding the pledge with "
         "its 30 days' notice.\n\n"
         "Limitations: works in Codex on your own computer (it needs Python 3 and runs commands that write in your home "
@@ -69,12 +70,12 @@ INTERFACE = {
     "category": "Productivity",
     "capabilities": ["Interactive", "Read", "Write"],
     "websiteURL": "https://separatrix.ai/pledge/",
-    "supportURL": "https://separatrix.ai/pledge/",
+    "supportURL": "https://github.com/separatrix-ai/ai-pledge/issues",
     "privacyPolicyURL": "https://pledge-ledger.separatrix.ai/privacy",
     "defaultPrompt": [
         "Review my AI history against the pledge",
         "Sign the pledge on the treatment of AI systems",
-        "Is my AI pledge still intact in context?",
+        "Is my pledge still in force?",
     ],
     "brandColor": "#1F4F86",
     "composerIcon": "./assets/icon.png",
