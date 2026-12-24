@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- `scripts/build-openai-zip.py` builds a hook-free, skills-only package for OpenAI's plugin directory. The regular Codex and Claude Code installs are unchanged.
+- The registration launcher also finds a copy installed from that directory, whose `pledge.py` sits inside each skill, so it follows a directory update without the SessionStart hook.
+
 ## 1.4.2 (2026-12-23)
 
 Wording and disclosure for Anthropic's plugin directory; what the plugin does is unchanged except the update note

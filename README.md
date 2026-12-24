@@ -191,6 +191,7 @@ Your void token is also kept in `~/.claude/ai-pledge/state.json`, readable only 
 - `.codex-plugin/plugin.json`, `codex/skills/`, `codex/hooks.json`: the Codex plugin. Its manifest sets
   `"commands": []`, since Codex would otherwise also turn the Claude Code commands into skills.
 - `CHANGELOG.md`: what changed in each plugin release.
+- `scripts/build-openai-zip.py`: builds `dist/ai-pledge-openai-<version>.zip` for OpenAI's plugin directory (ChatGPT and Codex share it). That copy has no hook, since the directory takes none, and each skill carries its own `scripts/pledge.py` and `pledge/`; the status skill does the hook's integrity and lapse check on demand. Its docstring says what else differs; `tests/test_openai_zip.py` checks the package and a sign-and-status run from it.
 - `scripts/history-digest.py`: text-only views of Claude Code's and Codex's history for the reviewer.
 - `agents/pledge-reviewer.md`: the reviewer's brief.
 

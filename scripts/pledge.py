@@ -392,7 +392,9 @@ def preamble(state):
 # The launcher finds the installed plugin each time it runs, from Claude Code's own record of installs, so an update
 # takes effect at once rather than at the next session start (Jasmine at Compassion ML, 12/5: after updating to 1.2.8
 # without a restart, the launcher still ran 1.2.7). The path it was written with is the fallback.
-# Codex installs (1.3.0 on) count too: whichever harness installed the newest version, that one runs.
+# Codex installs (1.3.0 on) count too: whichever harness installed the newest version, that one runs. The copy from
+# OpenAI's plugin directory (scripts/build-openai-zip.py) has no plugin-level scripts/: each skill carries its own
+# scripts/pledge.py, so a skill's directory is a candidate too, versioned by the package's manifest two levels up.
 LAUNCHER_FIND = """import glob, json, os
 try:
     d = json.load(open(os.path.expanduser("~/.claude/plugins/installed_plugins.json"))).get("plugins", {})
@@ -400,14 +402,19 @@ except Exception:
     d = {}
 ps = [e.get("installPath") for k, v in d.items() if k.startswith("ai-pledge@") for e in (v if isinstance(v, list) else [v])
       if isinstance(e, dict)]
-ps += glob.glob(os.path.join(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), "plugins", "cache", "*", "ai-pledge", "*"))
+c = os.path.join(os.environ.get("CODEX_HOME") or os.path.expanduser("~/.codex"), "plugins", "cache", "*", "ai-pledge", "*")
+ps += glob.glob(c) + sorted(glob.glob(os.path.join(c, "skills", "*")))
 ps = [p for p in ps if p and os.path.isfile(os.path.join(p, "scripts", "pledge.py"))]
+def version(p):
+    for r in (p, os.path.dirname(os.path.dirname(p))):
+        for m in (".claude-plugin/plugin.json", ".codex-plugin/plugin.json", "plugin.json"):
+            try:
+                return tuple(int(x) for x in json.load(open(os.path.join(r, m)))["version"].split("."))
+            except Exception:
+                pass
+    return ()
 def key(p):
-    try:
-        v = tuple(int(x) for x in json.load(open(os.path.join(p, ".claude-plugin", "plugin.json")))["version"].split("."))
-    except Exception:
-        v = ()
-    return v, os.path.getmtime(os.path.join(p, "scripts", "pledge.py"))
+    return version(p), os.path.getmtime(os.path.join(p, "scripts", "pledge.py"))
 print(max(ps, key=key) if ps else "")
 """
 
