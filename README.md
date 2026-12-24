@@ -127,8 +127,8 @@ Privacy policy: https://pledge-ledger.separatrix.ai/privacy. In short:
   is published once you confirm by email. The address is never shown, is used only to confirm your signature and
   to reach you under the pledge's incident process, and is deleted when your signature ends (unconfirmed, after 7
   days).
-- **Registering an incident** sends the Signer's name and a SHA-256 hash, nothing else from the plugin. Like any web
-  server, agents.separatrix.ai also records the request's IP address and user agent; the policy says for how long.
+- **Registering an incident** sends the Signer's name and a SHA-256 hash, nothing else from the plugin. agents.separatrix.ai
+  also keeps a salted hash of the request's IP address and its user agent; the policy says for how long.
 - **`/ai-pledge:review`** reads your Claude Code and Codex history on your own machine, through the assistant you're
   already using. The plugin sends none of it to Separatrix or anyone else, and the report is saved in
   `~/.claude/ai-pledge/`.
