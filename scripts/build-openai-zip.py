@@ -45,8 +45,8 @@ INTERFACE = {
     "shortDescription": "Sign and keep the AI pledge",
     "longDescription": (
         "AI Pledge is for people who work with AI assistants and want to make a public commitment about how they treat "
-        "them. It carries the pledge on the treatment of AI systems, a draft by Separatrix and Compassion in Machine "
-        "Learning, and walks you through it in Codex:\n\n"
+        "them. It carries the pledge on the treatment of AI systems, a draft by Compassion ML and Separatrix, "
+        "and walks you through it in Codex:\n\n"
         "- Review: before you sign, Codex reads your local assistant session history (Codex's sessions, and other "
         "coding assistants' transcripts on the same machine) and reports any conflicts with the pledge. The history is "
         "read on your machine; the plugin sends none of it anywhere, and the report stays on your machine.\n"
